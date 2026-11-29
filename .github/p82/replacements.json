@@ -1,0 +1,57 @@
+[
+ {
+  "file": "worker/src/config.js",
+  "find": "const AGENT_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;\n",
+  "replace": "const AGENT_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;\n/** TODO #56c: an agent's colour, #rrggbb only (it ends up in CSS). */\nexport const COLOR_RE = /^#[0-9a-fA-F]{6}$/;\n"
+ },
+ {
+  "file": "worker/src/config.js",
+  "find": "    if (typeof v.identityHeader === \"boolean\") a.identityHeader = v.identityHeader; // TODO #62 (per agent, default off)\n",
+  "replace": "    if (typeof v.identityHeader === \"boolean\") a.identityHeader = v.identityHeader; // TODO #62 (per agent, default off)\n    if (typeof v.color === \"string\" && COLOR_RE.test(v.color.trim())) a.color = v.color.trim().toLowerCase(); // TODO #56c\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "      ...(v.identityHeader === true ? { identityHeader: true } : {}),\n",
+  "replace": "      ...(v.identityHeader === true ? { identityHeader: true } : {}),\n      // TODO #56c: the agent's colour (config repo \"color\": \"#rrggbb\"); used by the page for group columns and accents\n      ...(typeof v.color === \"string\" && /^#[0-9a-fA-F]{6}$/.test(v.color.trim()) ? { color: v.color.trim().toLowerCase() } : {}),\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "  if (a.plans) p.plans = true; // TODO #46\n",
+  "replace": "  if (a.plans) p.plans = true; // TODO #46\n  if (a.color) p.color = a.color; // TODO #56c\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "      j.agent = { id: a.id, name: a.name, initials: a.initials };\n",
+  "replace": "      j.agent = { id: a.id, name: a.name, initials: a.initials, ...(a.color ? { color: a.color } : {}) }; // + #56c colour\n"
+ },
+ {
+  "file": "web/group.js",
+  "find": "  var api = { targets: targets, toggle: toggle, settleAfter: settleAfter, markdown: markdown, MAX: MAX };\n",
+  "replace": "  /** TODO #56c: background tint for an agent colour (#rrggbb from the config repo), or \"\" for anything else. */\n  function tint(hex, isDark) {\n    if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || \"\"))) return \"\";\n    return isDark ? \"color-mix(in srgb, \" + hex + \" 24%, #0f1420)\" : \"color-mix(in srgb, \" + hex + \" 14%, #ffffff)\";\n  }\n  var api = { targets: targets, toggle: toggle, settleAfter: settleAfter, markdown: markdown, tint: tint, MAX: MAX };\n"
+ },
+ {
+  "file": "web/group.js",
+  "find": "    col.querySelector(\"b\").textContent = a.name;\n",
+  "replace": "    col.querySelector(\"b\").textContent = a.name;\n    // TODO #56c: the agent's own colour from the config repo instead of the colour of its column number\n    if (cfg.agentColors !== false && tint(a.color, false)) { col.style.setProperty(\"--aw-a\", a.color); col.style.setProperty(\"--aw-t\", tint(a.color, dark())); }\n"
+ },
+ {
+  "file": "web/group.js",
+  "find": "      b.textContent = m.agent.name + (m.working ? \" …\" : \"\") + (m.unread && i !== st.tab ? \" •\" : \"\");\n",
+  "replace": "      b.textContent = m.agent.name + (m.working ? \" …\" : \"\") + (m.unread && i !== st.tab ? \" •\" : \"\");\n      if (cfg.agentColors !== false && tint(m.agent.color, false)) { b.style.borderBottom = \"3px solid\"; b.style.borderBottomColor = m.agent.color; } // #56c\n"
+ },
+ {
+  "file": "web/agents.js",
+  "find": "    cfg.botAvatarInitials = a.initials || defaults.initials;\n",
+  "replace": "    cfg.botAvatarInitials = a.initials || defaults.initials;\n    // TODO #56c: the open chat's agent colour (config repo) as an accent: title underline, picker border, reply stripe\n    var de = doc.documentElement, col = cfg.agentColors !== false && /^#[0-9a-fA-F]{6}$/.test(a.color || \"\") ? a.color : \"\";\n    if (col) { de.style.setProperty(\"--aw-agent\", col); de.classList.add(\"aw-agentcolor\"); }\n    else { de.style.removeProperty(\"--aw-agent\"); de.classList.remove(\"aw-agentcolor\"); }\n"
+ },
+ {
+  "file": "web/gfm.css",
+  "find": "html.aw-agentcolors #gtabs button:nth-child(6) { border-bottom: 3px solid #1b7c83; }\n",
+  "replace": "html.aw-agentcolors #gtabs button:nth-child(6) { border-bottom: 3px solid #1b7c83; }\n/* #56c part 2: an agent's own colour from the config repo (\"agents\": {\"<id>\": {\"color\": \"#rrggbb\"}}). Group columns get it\n * inline from group.js (wins over the column-number colours above); the main page gets --aw-agent from agents.js. */\nhtml.aw-agentcolor:not([data-skin=\"contrast\"]) #title { box-shadow: inset 0 -3px 0 var(--aw-agent); }\nhtml.aw-agentcolor:not([data-skin=\"contrast\"]) #agentpick { border-color: var(--aw-agent); box-shadow: inset 4px 0 0 var(--aw-agent); }\nhtml.aw-agentcolor:not([data-skin=\"contrast\"]) #chatwrap .webchat__bubble:not(.webchat__bubble--from-user) .webchat__bubble__content {\n  border-left: 3px solid var(--aw-agent) !important;\n}\n"
+ },
+ {
+  "file": "worker/test/pin.test.js",
+  "find": "import \"./history29.test.js\"; // TODO #29: paged History\n",
+  "replace": "import \"./history29.test.js\"; // TODO #29: paged History\nimport \"./colors56.test.js\"; // TODO #56c: agent colours from the config repo\n"
+ }
+]

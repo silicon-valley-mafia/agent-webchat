@@ -14,6 +14,7 @@ import "./manage20.test.js"; // TODO #20: Manage agents (hide / reorder / defaul
 import "./rules7.test.js"; // TODO #7: per-person upload rules
 import "./gate7.test.js"; // TODO #7: code expiry + per-person rate limit
 import "./extras.test.js"; // #28 ideas: draft autosave, reconnect banner, version stamp
+import "./resend28.test.js"; // #28 resend / regenerate + #33 step 3 other devices
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

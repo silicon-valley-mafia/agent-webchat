@@ -107,7 +107,9 @@
     /** "On this browser" block at the top of History: continue any recent session without a Worker call. */
     function recentBlock(code) {
       var list = recentSessions();
-      if (!list.length) return null;
+      // #33 step 3: a tick-box (off by default, remembered per browser) also lists your chats from other devices
+      var other = D.cfg.otherDevices !== false && typeof fetch === "function";
+      if (!list.length && !other) return null;
       var box = document.createElement("div");
       box.className = "recent";
       var h = document.createElement("h3");
@@ -129,9 +131,119 @@
         row.appendChild(b);
         box.appendChild(row);
       });
+      if (other) otherDevices(box, code, list);
       return box;
+    }
+
+    // ---- #33 step 3 (owner OK 2026-11-29 12:12 IST): recent chats from other devices, only when ticked ----
+    var K_OTHER = "agentOtherDevices";
+    function post(path, code, body) {
+      var base = String(D.cfg.tokenEndpoint || "").replace(/\/token\/?$/, "");
+      return fetch(base + path, { method: "POST", headers: { "X-Access-Code": code, "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+        .then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ("HTTP " + r.status));
+            return j;
+          });
+        });
+    }
+    function otherDevices(box, code, list) {
+      var on = false;
+      try { on = localStorage.getItem(K_OTHER) === "1"; } catch (e) {}
+      var wrap = document.createElement("div");
+      wrap.className = "otherdev";
+      var lab = document.createElement("label");
+      lab.title = "Off: only the chats remembered by this browser. On: also your newest chats from other devices (read from the logs, one request).";
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = on;
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(" Also show my recent chats from other devices"));
+      wrap.appendChild(lab);
+      var out = document.createElement("div");
+      wrap.appendChild(out);
+      box.appendChild(wrap);
+      function msg(t) { out.innerHTML = ""; var p = document.createElement("p"); p.className = "muted"; p.textContent = t; out.appendChild(p); }
+      function load() {
+        out.innerHTML = "";
+        if (!cb.checked) return;
+        msg("Loading\u2026");
+        post("/history", code, { mine: true }).then(function (j) {
+          if (!j || j.paged !== true) { msg("Not available: the Worker's paged History is off."); return; }
+          var ids = list.map(function (r) { return r.conversationId; });
+          var items = window.AgentSessions.pickOther(j.items, ids, D.cfg.otherDevicesMax || 8);
+          if (!items.length) { msg("No other recent chats of yours."); return; }
+          out.innerHTML = "";
+          var A = window.AgentAgents, st = A && typeof A.state === "function" ? A.state() : null;
+          items.forEach(function (it) {
+            var row = document.createElement("div");
+            row.className = "row";
+            var aid = st ? window.AgentSessions.agentIdOf(st.nums, it.agent) : "";
+            var an = "";
+            if (st && aid) (st.agents || []).forEach(function (a) { if (a.id === aid) an = a.name || ""; });
+            var label = document.createElement("span");
+            label.textContent = it.date + " " + it.time + (an ? "  \u00b7  " + an : "") + "  \u00b7  " + (it.messages || 0) + " msg  \u00b7  other device";
+            label.title = it.path;
+            row.appendChild(label);
+            var b = D.button("Continue", function () {
+              b.disabled = true;
+              post("/transcript", code, { path: it.path }).then(function (t) {
+                var x = window.AgentSessions.idsOf((t && t.markdown) || "");
+                if (!x.conversationId) throw new Error("no conversation id in the log");
+                if (aid) {
+                  try {
+                    var m = JSON.parse(localStorage.getItem("agentConvAgent") || "{}") || {};
+                    m[x.conversationId] = aid;
+                    localStorage.setItem("agentConvAgent", JSON.stringify(m));
+                  } catch (e) {}
+                }
+                return D.resume(code, x.conversationId, x.userId || undefined);
+              }).then(D.closePanel).catch(function (e) {
+                b.disabled = false;
+                D.notice("Could not reopen that chat here (" + e.message + "). History \u2192 Continue starts a new chat with its text instead.");
+              });
+            });
+            row.appendChild(b);
+            out.appendChild(row);
+          });
+        }).catch(function (e) { msg("Could not load: " + e.message); });
+      }
+      cb.addEventListener("change", function () {
+        try { localStorage.setItem(K_OTHER, cb.checked ? "1" : "0"); } catch (e) {}
+        load();
+      });
+      load();
     }
     return { firstActivityTime: firstActivityTime, showSession: showSession, rememberSession: rememberSession,
       lastSession: lastSession, recentSessions: recentSessions, recentBlock: recentBlock };
+  };
+  /** #33 step 3 (pure): conversation id at the end of a log folder path ("...--<conv>"), or "". */
+  window.AgentSessions.convOfPath = function (path) {
+    var last = String(path || "").split("/").pop(), i = last.indexOf("--");
+    return i < 0 ? "" : last.slice(i + 2);
+  };
+  /** #33 step 3 (pure): History items -> the newest max chats not on this browser (no older-repo items, no repeats). */
+  window.AgentSessions.pickOther = function (items, localIds, max) {
+    var seen = {}, out = [];
+    (localIds || []).forEach(function (c) { if (c) seen[c] = true; });
+    (Array.isArray(items) ? items : []).forEach(function (it) {
+      if (!it || !it.path || it.repo || out.length >= (max || 8)) return;
+      var c = window.AgentSessions.convOfPath(it.path);
+      if (!c || seen[c]) return;
+      seen[c] = true;
+      out.push(it);
+    });
+    return out;
+  };
+  /** #33 step 3 (pure): {conversationId, userId} from a transcript (the session table, as markdown.js parseIds). */
+  window.AgentSessions.idsOf = function (md) {
+    var c = /\| Conversation ID \| `([^`]+)` \|/.exec(md || ""), u = /\| User ID \| `([^`]*)` \|/.exec(md || "");
+    return { conversationId: c ? c[1] : null, userId: u && u[1] ? u[1] : null };
+  };
+  /** #33 step 3 (pure): agent id for a log folder number (AgentAgents nums = {id: number}), or "". */
+  window.AgentSessions.agentIdOf = function (nums, num) {
+    if (num === undefined || num === null || num === "") return "";
+    for (var k in nums || {}) if (String(nums[k]) === String(num)) return k;
+    return "";
   };
 })();

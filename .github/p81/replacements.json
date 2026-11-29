@@ -1,0 +1,42 @@
+[
+ {
+  "file": "worker/src/index.js",
+  "find": "import { addThinking, thinkingFiles, thinkingInTranscript } from \"./reasoning.js\"; // TODO #3 part 3\n",
+  "replace": "import { addThinking, thinkingFiles, thinkingInTranscript } from \"./reasoning.js\"; // TODO #3 part 3\nimport { historyPaged, pagedHistory } from \"./historypage.js\"; // TODO #29 (paged History)\n"
+ },
+ {
+  "file": "worker/src/index.js",
+  "find": "async function handleHistory(env, origin, person) {\n  if (!env.LOG_REPO || !env.LOG_REPO_TOKEN) return json({ items: [], reason: \"logging_disabled\" }, 200, origin);\n",
+  "replace": "async function handleHistory(env, origin, person, body) {\n  if (!env.LOG_REPO || !env.LOG_REPO_TOKEN) return json({ items: [], reason: \"logging_disabled\" }, 200, origin);\n  // TODO #29: a few days per page (src/historypage.js) instead of the recursive tree below, which GitHub truncates\n  // as the logs grow. HISTORY_PAGED = \"on\" in wrangler.toml; unset / \"off\" = this old read, unchanged.\n  if (historyPaged(env)) {\n    const r = await pagedHistory(env, person, body || {});\n    return r.error ? json({ error: r.error }, 502, origin) : json(r, 200, origin);\n  }\n"
+ },
+ {
+  "file": "worker/src/index.js",
+  "find": "    const body = url.pathname === \"/token\" || url.pathname === \"/history\" ? {} : await readJson(request);\n",
+  "replace": "    const body = url.pathname === \"/token\" ? {} : await readJson(request); // /history: {before} (TODO #29)\n"
+ },
+ {
+  "file": "worker/src/index.js",
+  "find": "        return handleHistory(env, origin, person);\n",
+  "replace": "        return handleHistory(env, origin, person, body);\n"
+ },
+ {
+  "file": "worker/wrangler.toml",
+  "find": "CONFIG_BRANCH = \"main\"\n",
+  "replace": "CONFIG_BRANCH = \"main\"\n# History in pages of a few days (TODO #29, src/historypage.js). \"off\" = the old single recursive read of the logs repo.\nHISTORY_PAGED = \"on\"\nHISTORY_DAYS = \"7\"\n"
+ },
+ {
+  "file": "web/app.js",
+  "find": "    return api(\"/history\", code).then(function (j) {\n      el.panelBody.innerHTML = \"\";\n      var rb = recentBlock(code);\n      if (rb) el.panelBody.appendChild(rb);\n      if (j.reason === \"logging_disabled\") { el.panelBody.insertAdjacentHTML(\"beforeend\", \"<p class='muted'>\" + esc(MESSAGES.logging_disabled) + \"</p>\"); return; }\n      if (!j.items.length) { el.panelBody.insertAdjacentHTML(\"beforeend\", \"<p class='muted'>No saved conversations yet.</p>\"); return; }\n      var lastDate = null;\n      j.items.forEach(function (item) {\n",
+  "replace": "    var lastDate = null; // TODO #29: the Worker sends a few days per page; \"Load older\" appends the next days\n    function page(before) {\n    return api(\"/history\", code, before ? { before: before } : undefined).then(function (j) {\n      var older = el.panelBody.querySelector(\".aw-older\");\n      if (older) older.remove();\n      if (!before) {\n        el.panelBody.innerHTML = \"\";\n        var rb = recentBlock(code);\n        if (rb) el.panelBody.appendChild(rb);\n        if (j.reason === \"logging_disabled\") { el.panelBody.insertAdjacentHTML(\"beforeend\", \"<p class='muted'>\" + esc(MESSAGES.logging_disabled) + \"</p>\"); return; }\n        if (!j.items.length && !j.next) { el.panelBody.insertAdjacentHTML(\"beforeend\", \"<p class='muted'>No saved conversations yet.</p>\"); return; }\n      }\n      j.items.forEach(function (item) {\n"
+ },
+ {
+  "file": "web/app.js",
+  "find": "      if (j.truncated) el.panelBody.insertAdjacentHTML(\"beforeend\", \"<p class='muted'>Showing the newest 300.</p>\");\n    }).catch(function (e) { el.panelBody.innerHTML = \"<p class='error'>\" + esc(e.message) + \"</p>\"; });\n  }\n",
+  "replace": "      if (j.truncated) el.panelBody.insertAdjacentHTML(\"beforeend\", \"<p class='muted'>Showing the newest 300.</p>\");\n      if (j.next) {\n        var label = \"Load older (before \" + j.next + \")\";\n        var more = button(label, function () {\n          more.disabled = true;\n          more.textContent = \"Loading…\";\n          page(j.next).catch(function (e) { more.disabled = false; more.textContent = label; notice(e.message); });\n        }, \"aw-older\");\n        el.panelBody.appendChild(more);\n      }\n    });\n    }\n    return page(\"\").catch(function (e) { el.panelBody.innerHTML = \"<p class='error'>\" + esc(e.message) + \"</p>\"; });\n  }\n"
+ },
+ {
+  "file": "worker/test/pin.test.js",
+  "find": "import \"./reasoning.test.js\"; // TODO #3 part 3: 💭 reasoning in History View / Download / Save\n",
+  "replace": "import \"./reasoning.test.js\"; // TODO #3 part 3: 💭 reasoning in History View / Download / Save\nimport \"./history29.test.js\"; // TODO #29: paged History\n"
+ }
+]

@@ -405,7 +405,7 @@ async function handleSave(request, env, ctx, registry) {
   const agentEnv = { ...env, DIRECTLINE_SECRET: a.secret, LOG_AGENT_NUM: String(a.num), LOG_AGENT_ID: a.id, LOG_AGENT_NAME: a.name };
   const headers = new Headers(request.headers);
   headers.set("Content-Type", "application/json");
-  const exportReq = new Request(new URL("/export", request.url).toString(), { method: "POST", headers, body: JSON.stringify({ conversationId: id }) });
+  const exportReq = new Request(new URL("/export", request.url).toString(), { method: "POST", headers, body: JSON.stringify({ conversationId: id, thinking: true }) }); // TODO #3 part 3: 💭 in the saved file
   const exp = await worker.fetch(exportReq, agentEnv, ctx);
   if (!exp.ok) return exp; // 403 not_owner, 502 directline_error, ... exactly as ⬇ Download would answer
   const j = await exp.json().catch(() => null);

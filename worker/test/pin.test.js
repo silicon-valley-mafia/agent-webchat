@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import "./feedback.test.js"; // 2026-11-29 batch: #69 feedback (the CI list in worker.yml stays unchanged)
+import "./web77.test.js"; // 2026-11-29 batch: #62 verify, #3 thinking, #24 retry save, page script tags
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

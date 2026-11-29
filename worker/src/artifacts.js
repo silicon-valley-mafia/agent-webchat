@@ -160,9 +160,13 @@ export async function handleArtifact(env, origin, person, body) {
       parts: clean,
     });
     const target = { repo: artifactRepo(env), token: artifactToken(env) };
-    const r = await createOnly(env, folder + "/MANIFEST.md", text, "webchat upload (" + person.slug + "): " + name + " manifest", { left: 3 }, target);
+    // TODO #24: a "Retry save" re-sends the parts (an existing part = saved) and writes MANIFEST.retry<N>.md, because
+    // MANIFEST.md is create-only and already lists the parts that failed the first time.
+    const attempt = Number.isInteger(body.attempt) && body.attempt > 0 && body.attempt < 100 ? body.attempt : 0;
+    const mname = attempt ? "MANIFEST.retry" + attempt + ".md" : "MANIFEST.md";
+    const r = await createOnly(env, folder + "/" + mname, text, "webchat upload (" + person.slug + "): " + name + " manifest" + (attempt ? " (retry " + attempt + ")" : ""), { left: 3 }, target);
     if (r.error) return json({ error: r.error }, 502, origin);
-    return json({ ok: true, path: folder + "/MANIFEST.md", repo: artifactRepo(env) }, 200, origin);
+    return json({ ok: true, path: folder + "/" + mname, repo: artifactRepo(env) }, 200, origin);
   }
   return json({ error: "bad_op" }, 400, origin);
 }

@@ -305,15 +305,36 @@
   }
 
   // TODO #24(c): the banner says what actually happened (sent to the agent or not) and can be dismissed / auto-hides.
+  // TODO #24 Retry save (2026-11-29): a failed or incomplete save gets a "🔁 Retry save" button on the banner. A retry
+  // re-sends every part of the same upload (parts already in the repo answer "exists" = saved, so nothing is written
+  // twice) and writes its manifest as MANIFEST.retry<N>.md next to the first one (MANIFEST.md is create-only).
+  // The header no longer says "Files saved ✓" after a failure.
+  function retryButton(label, fn) {
+    if (!el.notice) return;
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.addEventListener("click", function () { b.disabled = true; notice(""); fn(); });
+    el.notice.insertBefore(b, el.noticeClose && el.noticeClose.parentNode === el.notice ? el.noticeClose : null);
+  }
   function queueArtifact(s, file, art, sentToAgent) {
     var chat = sentToAgent ? " The agent still received its copy in the chat." : " It was not sent to the agent either (see the attachment note).";
+    var again = function () { art.attempt = (art.attempt || 0) + 1; queueArtifact(s, file, art, sentToAgent); };
     uploads.active++;
     uploads.queue = uploads.queue.then(function () {
       return F.uploadArtifact({ base: base, code: s.code, conversationId: s.conversationId }, file, art, setUpState);
     }).then(function (res) {
-      if (!res.ok) notice("Saving " + file.name + " to GitHub was incomplete (" + res.saved + "/" + res.parts + " parts saved)." + chat, { autoHideMs: 180000 });
-    }).catch(function (e) { notice("Saving " + file.name + " to GitHub failed: " + e.message + "." + chat, { autoHideMs: 180000 }); })
-      .then(function () { uploads.active--; setUpState(uploads.active ? "Saving files…" : "Files saved ✓"); });
+      uploads.failed = !res.ok;
+      if (!res.ok) {
+        notice("Saving " + file.name + " to GitHub was incomplete (" + res.saved + "/" + res.parts + " parts saved)." + chat, { autoHideMs: 600000 });
+        retryButton("🔁 Retry save", again);
+      } else if (art.attempt) notice("✓ " + file.name + " saved to GitHub (retry " + art.attempt + ").", { autoHideMs: 8000 });
+    }).catch(function (e) {
+      uploads.failed = true;
+      notice("Saving " + file.name + " to GitHub failed: " + e.message + "." + chat, { autoHideMs: 600000 });
+      retryButton("🔁 Retry save", again);
+    })
+      .then(function () { uploads.active--; setUpState(uploads.active ? "Saving files…" : uploads.failed ? "⚠ File not saved" : "Files saved ✓"); });
   }
 
   /** -> [{text, attachments}], one entry per message to post (first one replaces the user's message). */
@@ -328,7 +349,13 @@
           if (x.keep) { keep.push(x.keep); return; }
           var f = x.file;
           var art = saving ? F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).catch(function (e) {
-            notice("Not saved to GitHub: " + f.name + " (" + (e.code === "too_large" ? "larger than the Worker's ARTIFACT_MAX_BYTES" : e.message) + ")", { autoHideMs: 180000 });
+            notice("Not saved to GitHub: " + f.name + " (" + (e.code === "too_large" ? "larger than the Worker's ARTIFACT_MAX_BYTES" : e.message) + ")", { autoHideMs: 600000 });
+            // TODO #24: retry the whole save (a new upload folder); "too large" can't get better by retrying
+            if (e.code !== "too_large") retryButton("🔁 Retry save", function () {
+              F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).then(function (a2) {
+                if (a2) queueArtifact(s, f, a2, true);
+              }).catch(function (e2) { notice("Still not saved to GitHub: " + f.name + " (" + e2.message + ")", { autoHideMs: 600000 }); });
+            });
             return null;
           }) : Promise.resolve(null);
           return Promise.all([F.planDelivery(f, lim), art]).then(function (v) {

@@ -5,11 +5,14 @@
  *   conversations use the agent they were started with (remembered per conversation id in localStorage), so
  *   resume / history / logging always reach the right agent.
  * - Title, document title and bot avatar initials follow the agent of the open conversation.
+ * - TODO #20: "⚙ Manage agents" at the end of the picker: each person can hide agents, reorder the list and pick their
+ *   own default. Saved in THIS browser only (localStorage "agentPrefs"). NOT access control: the list is always what
+ *   the Worker / people.json allows; a hidden agent can be ticked back any time. Off: manageAgents: false in config.js.
  * Off switch: multiAgent: false in config.js. Console: AgentAgents.state(). */
 (function (root) {
   "use strict";
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
-  var K = { sel: "agentSelected", map: "agentConvAgent" };
+  var K = { sel: "agentSelected", map: "agentConvAgent", prefs: "agentPrefs" };
   var MAP_MAX = 300;
   // TODO #20: uploads also name the agent, so they go to webchat-uploads/<agent number>/ like the logs
   var DL_PATHS = { "/token": 1, "/resume": 1, "/log": 1, "/export": 1, "/artifact": 1, "/artifact/put": 1 };
@@ -51,7 +54,32 @@
     return map;
   }
 
-  var api = { pathOf: pathOf, agentFor: agentFor, convOf: convOf, convOfUrl: convOfUrl, remember: remember };
+  /** TODO #20 (pure): the picker list after the person's own arrangement. prefs = {order: [ids], hidden: [ids], def: id}.
+   * Ids in order come first in that order, the rest keep the Worker's order; unknown ids are ignored; hidden agents are
+   * left out except the open one (current); hiding everything shows everything. Never adds an agent. */
+  function arrange(agents, prefs, current) {
+    agents = Array.isArray(agents) ? agents : [];
+    prefs = prefs || {};
+    var order = Array.isArray(prefs.order) ? prefs.order : [], hidden = Array.isArray(prefs.hidden) ? prefs.hidden : [];
+    var rank = function (a) { var i = order.indexOf(a.id); return i < 0 ? order.length + agents.indexOf(a) : i; };
+    var sorted = agents.slice().sort(function (x, y) { return rank(x) - rank(y); });
+    var shown = sorted.filter(function (a) { return hidden.indexOf(a.id) < 0 || a.id === current; });
+    return shown.length ? shown : sorted;
+  }
+  /** TODO #20 (pure): the person's own default agent if it is still allowed, else "". */
+  function defaultOf(prefs, ids) {
+    var d = prefs && prefs.def;
+    return typeof d === "string" && d && Array.isArray(ids) && ids.indexOf(d) >= 0 ? d : "";
+  }
+  /** TODO #20 (pure): a copy of list with item i moved by d (-1 up, +1 down); out of range = unchanged copy. */
+  function move(list, i, d) {
+    var c = list.slice(), j = i + d;
+    if (i < 0 || i >= c.length || j < 0 || j >= c.length) return c;
+    var t = c[i]; c[i] = c[j]; c[j] = t;
+    return c;
+  }
+
+  var api = { pathOf: pathOf, agentFor: agentFor, convOf: convOf, convOfUrl: convOfUrl, remember: remember, arrange: arrange, defaultOf: defaultOf, move: move };
   root.AgentAgents = api;
   var doc = root.document;
   if (!doc || !root.fetch || cfg.multiAgent === false) return;
@@ -83,8 +111,9 @@
         st.nums = j.nums || {}; // TODO #20: folder number per agent (History filter)
         st.ids = j.agents.map(function (a) { return a.id; });
         st.enabled = true;
-        var sel = ls(K.sel);
-        if (!sel || st.ids.indexOf(sel) < 0) ls(K.sel, j["default"] || st.ids[0]);
+        var sel = ls(K.sel), mine = cfg.manageAgents !== false ? defaultOf(getPrefs(), st.ids) : "";
+        if (mine) ls(K.sel, mine); // TODO #20: the person's own default wins on every page load
+        else if (!sel || st.ids.indexOf(sel) < 0) ls(K.sel, j["default"] || st.ids[0]);
         paintPicker();
         return j;
       })
@@ -120,25 +149,37 @@
       sel.title = "Agent - picking one starts a new chat with it (your other chats stay in History)";
       sel.setAttribute("aria-label", "Agent");
       sel.addEventListener("change", function () {
+        if (sel.value === "__manage") { sel.value = st.current || ls(K.sel) || st.ids[0]; openManage(); return; } // TODO #20
         ls(K.sel, sel.value);
         var nc = doc.getElementById("newchat");
         if (nc && !nc.hidden && !nc.disabled) nc.click();
       });
       who.parentNode.insertBefore(sel, who);
     }
-    var want = st.agents.map(function (a) { return a.id + "\u0000" + a.name; }).join("|");
+    // TODO #20: the person's own order / hidden list (this browser); the open chat's agent always stays visible
+    var manage = cfg.manageAgents !== false;
+    var list = manage ? arrange(st.agents, getPrefs(), st.current) : st.agents;
+    if (!list.some(function (a) { return a.id === ls(K.sel); })) ls(K.sel, st.current || list[0].id);
+    var want = list.map(function (a) { return a.id + "\u0000" + a.name; }).join("|") + (manage ? "|\u0000manage" : "");
     if (sel.getAttribute("data-list") !== want) {
       sel.innerHTML = "";
-      st.agents.forEach(function (a) {
+      list.forEach(function (a) {
         var o = doc.createElement("option");
         o.value = a.id;
         o.textContent = a.name;
         if (a.description) o.title = a.description;
         sel.appendChild(o);
       });
+      if (manage) {
+        var mo = doc.createElement("option");
+        mo.value = "__manage";
+        mo.textContent = "\u2699 Manage agents\u2026";
+        mo.title = "Hide, reorder or pick your default agent (this browser only)";
+        sel.appendChild(mo);
+      }
       sel.setAttribute("data-list", want);
     }
-    sel.value = st.current || ls(K.sel) || st.ids[0];
+    sel.value = st.current || ls(K.sel) || list[0].id;
     sel.hidden = false;
   }
 
@@ -180,7 +221,106 @@
     });
   };
 
-  api.state = function () { return { enabled: st.enabled, agents: st.agents, current: st.current, selected: ls(K.sel), nums: st.nums || {} }; };
+  // ---- TODO #20: "⚙ Manage agents" panel - hide / reorder / my default, saved in THIS browser only ----
+  function getPrefs() {
+    try { var p = JSON.parse(ls(K.prefs) || "{}"); return p && typeof p === "object" && !Array.isArray(p) ? p : {}; } catch (e) { return {}; }
+  }
+  var mg = null;
+  function closeManage() { if (mg) { mg.remove(); mg = null; } }
+  function el(tag, text, attrs) {
+    var e = doc.createElement(tag);
+    if (text) e.textContent = text;
+    for (var k in attrs || {}) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+  function openManage() {
+    closeManage();
+    if (!doc.getElementById("agentmanage-css")) {
+      var s = doc.createElement("style");
+      s.id = "agentmanage-css";
+      s.textContent = "#agentmanage{position:fixed;top:56px;right:12px;z-index:1000;width:min(400px,94vw);max-height:80vh;overflow:auto;padding:12px;border-radius:10px;" +
+        "background:Canvas;color:CanvasText;border:1px solid rgba(128,128,128,.45);box-shadow:0 6px 24px rgba(0,0,0,.25);font:14px system-ui,sans-serif}" +
+        "#agentmanage table{width:100%;border-collapse:collapse;margin:8px 0}#agentmanage th{font-weight:600;text-align:left;padding:2px 6px;font-size:12px;opacity:.8}" +
+        "#agentmanage td{padding:4px 6px;border-top:1px solid rgba(128,128,128,.25)}#agentmanage td.n{width:100%}#agentmanage td button{min-width:28px}" +
+        "#agentmanage small{opacity:.75}#agentmanage .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}";
+      doc.head.appendChild(s);
+    }
+    var p = getPrefs();
+    var w = {
+      order: arrange(st.agents, { order: p.order }, null).map(function (a) { return a.id; }),
+      hidden: (Array.isArray(p.hidden) ? p.hidden : []).filter(function (id) { return st.ids.indexOf(id) >= 0; }),
+      def: defaultOf(p, st.ids),
+    };
+    mg = el("div", "", { id: "agentmanage", role: "dialog", "aria-label": "Manage agents" });
+    mg.addEventListener("keydown", function (e) { if (e.key === "Escape") closeManage(); });
+    function draw() {
+      mg.innerHTML = "";
+      mg.appendChild(el("strong", "\u2699 Manage agents"));
+      mg.appendChild(el("div")).appendChild(el("small", "Only this browser. Hiding an agent does not remove your access - tick it again to bring it back. Who may use which agent is set by the owner."));
+      var t = el("table"), head = el("tr");
+      ["Show", "Agent", "Default", "", ""].forEach(function (h) { head.appendChild(el("th", h)); });
+      t.appendChild(head);
+      w.order.forEach(function (id, i) {
+        var a = byId(id) || { id: id, name: id };
+        var tr = el("tr");
+        var show = el("input", "", { type: "checkbox", "aria-label": "Show " + a.name + " in the picker" });
+        show.checked = w.hidden.indexOf(id) < 0;
+        show.addEventListener("change", function () {
+          w.hidden = w.hidden.filter(function (x) { return x !== id; });
+          if (!show.checked) w.hidden.push(id);
+          draw();
+        });
+        var def = el("input", "", { type: "radio", name: "agentmanage-def", "aria-label": "Make " + a.name + " my default" });
+        def.checked = w.def === id;
+        def.addEventListener("change", function () { w.def = id; w.hidden = w.hidden.filter(function (x) { return x !== id; }); draw(); });
+        var up = el("button", "\u2191", { type: "button", "aria-label": "Move " + a.name + " up" });
+        var dn = el("button", "\u2193", { type: "button", "aria-label": "Move " + a.name + " down" });
+        up.disabled = i === 0;
+        dn.disabled = i === w.order.length - 1;
+        up.addEventListener("click", function () { w.order = move(w.order, i, -1); draw(); });
+        dn.addEventListener("click", function () { w.order = move(w.order, i, 1); draw(); });
+        var name = el("td", a.name, { class: "n" });
+        if (a.description) name.title = a.description;
+        if (cfg.agentColors !== false && /^#[0-9a-fA-F]{6}$/.test(a.color || "")) name.style.boxShadow = "inset 3px 0 0 " + a.color;
+        tr.appendChild(el("td")).appendChild(show);
+        tr.appendChild(name);
+        tr.appendChild(el("td")).appendChild(def);
+        tr.appendChild(el("td")).appendChild(up);
+        tr.appendChild(el("td")).appendChild(dn);
+        t.appendChild(tr);
+      });
+      mg.appendChild(t);
+      var note = w.hidden.length && w.hidden.length >= w.order.length ? "Everything hidden = everything is shown."
+        : w.def ? "" : "No default picked: the one the owner set for you is used.";
+      if (note) mg.appendChild(el("div")).appendChild(el("small", note));
+      var row = el("div", "", { class: "row" });
+      var save = el("button", "Save", { type: "button" });
+      var reset = el("button", "Reset", { type: "button", title: "Back to the owner's order, nothing hidden, the owner's default" });
+      var close = el("button", "Close", { type: "button" });
+      save.addEventListener("click", function () {
+        var out = {};
+        if (w.order.join("|") !== st.ids.join("|")) out.order = w.order;
+        if (w.hidden.length) out.hidden = w.hidden;
+        if (w.def) { out.def = w.def; ls(K.sel, w.def); }
+        if (Object.keys(out).length) ls(K.prefs, JSON.stringify(out)); else ls(K.prefs, null);
+        closeManage();
+        paintPicker();
+      });
+      reset.addEventListener("click", function () { ls(K.prefs, null); closeManage(); paintPicker(); });
+      close.addEventListener("click", closeManage);
+      row.appendChild(save);
+      row.appendChild(reset);
+      row.appendChild(close);
+      mg.appendChild(row);
+    }
+    draw();
+    doc.body.appendChild(mg);
+    var first = mg.querySelector("input");
+    if (first) first.focus();
+  }
+  api.manage = function () { if (st.enabled && st.agents.length > 1) openManage(); };
+
+  api.state = function () { return { enabled: st.enabled, agents: st.agents, current: st.current, selected: ls(K.sel), nums: st.nums || {}, prefs: getPrefs() }; };
   // Warm up with the remembered code so the picker shows before the first request.
   var saved = ls("agentAccessCode");
   if (saved) load(saved);

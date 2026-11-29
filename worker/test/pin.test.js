@@ -17,6 +17,7 @@ import "./extras.test.js"; // #28 ideas: draft autosave, reconnect banner, versi
 import "./resend28.test.js"; // #28 resend / regenerate + #33 step 3 other devices
 import "./thinkpref75.test.js"; // #75 owner-only 💭 Show thinking switch
 import "./prompt74.test.js"; // #74 multi-line prompt: every line once
+import "./skins26.test.js"; // #26 more skins, layouts (full redesigns), 🎨 menu
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

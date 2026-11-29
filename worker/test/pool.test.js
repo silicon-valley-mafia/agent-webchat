@@ -1,0 +1,154 @@
+// TODO #70: artifacts repo pool (src/pool.js), the size watch for admins, step D refusals, web/storage.js.
+// Imported from pin.test.js (worker.yml CI list unchanged). No top-level hooks on purpose.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import worker, { configEnv } from "../src/main.js";
+import { _resetRateLimiter } from "../src/index.js";
+import { normalizeConfig } from "../src/config.js";
+import { artifactPool, poolOn, resolvePoolRepo, pickArtifactRepo, poolStatus, _resetPoolCache } from "../src/pool.js";
+
+const ORIGIN = "https://silicon-valley-mafia.github.io";
+const R1 = "o/art-1", R2 = "o/art-2", R3 = "o/art-3";
+const MB = 1024; // KB per MB (GitHub sizes are KB)
+let sizes, puts, sizeReads;
+function setup(s) {
+  _resetRateLimiter();
+  _resetPoolCache();
+  sizes = s;
+  puts = [];
+  sizeReads = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    url = String(url);
+    const m = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)$/.exec(url);
+    if (m && (!init.method || init.method === "GET")) {
+      sizeReads++;
+      return m[1] in sizes && sizes[m[1]] !== null ? Response.json({ size: sizes[m[1]] }) : new Response("{}", { status: 404 });
+    }
+    if (url.startsWith("https://api.github.com/repos/") && init.method === "PUT") {
+      puts.push(url);
+      return new Response("{}", { status: 201 });
+    }
+    if (url.includes("/v3/directline/tokens/generate")) return Response.json({ token: "tok", conversationId: "Conv-1", expires_in: 3600 });
+    if (url.startsWith("https://api.github.com/")) return new Response("{}", { status: 404 }); // existence checks etc.
+    throw new Error("unexpected fetch " + url);
+  };
+}
+const env = {
+  ALLOWED_ORIGINS: ORIGIN,
+  DIRECTLINE_SECRET: "s",
+  ACCESS_CODE: "owner-code",
+  OWNER_NAME: "Deepesh",
+  ACCESS_CODES: JSON.stringify({ "ravi-code": { name: "Ravi" } }),
+  LOG_REPO: "o/logs",
+  LOG_REPO_TOKEN: "t",
+  ARTIFACT_REPO: R1,
+  ARTIFACT_POOL: [R1, R2, R3].join(","),
+  ARTIFACT_POOL_MAX_MB: "4500",
+  RATE_LIMIT_PER_MIN: "100",
+  API_RATE_LIMIT_PER_MIN: "100",
+};
+const post = (path, body, code = "owner-code", extra = {}) =>
+  worker.fetch(new Request("https://w.example" + path, {
+    method: "POST",
+    headers: { Origin: ORIGIN, "X-Access-Code": code, "CF-Connecting-IP": "5.5.5.5", "Content-Type": "application/json", ...extra },
+    body: JSON.stringify(body),
+  }), env, {});
+
+test("#70 config: artifacts as a list = a pool (first = ARTIFACT_REPO); a string stays one repo", async () => {
+  const c = normalizeConfig({ repos: { artifacts: [R1, "bad name", R2, R1, R3], artifactsMaxMB: 4500, artifactsWarnMB: 10 } });
+  assert.deepEqual(c.repos, { artifacts: R1, artifactsPool: [R1, R2, R3], artifactsMaxMB: 4500 }, "dedup, invalid dropped, warn < 50 dropped");
+  const e = await configEnv({ OWNER_PEPPER: "" }, { data: c }, "");
+  assert.equal(e.ARTIFACT_REPO, R1);
+  assert.equal(e.ARTIFACT_POOL, [R1, R2, R3].join(","));
+  assert.equal(e.ARTIFACT_POOL_MAX_MB, "4500");
+  const one = await configEnv({}, { data: normalizeConfig({ repos: { artifacts: R2 } }) }, "");
+  assert.equal(one.ARTIFACT_REPO, R2);
+  assert.equal(one.ARTIFACT_POOL, undefined);
+  assert.deepEqual(artifactPool({ ARTIFACT_REPO: R2 }), [R2]);
+  assert.equal(poolOn({ ARTIFACT_REPO: R2 }), false);
+  assert.equal(resolvePoolRepo(env, ""), R1, "old pages (no repo) -> the first");
+  assert.equal(resolvePoolRepo(env, R3), R3);
+  assert.equal(resolvePoolRepo(env, "o/elsewhere"), "", "never a repo outside the pool");
+});
+
+test("#70 pick: first repo with room; full / unreadable skipped; reservations; step D refusals", async () => {
+  setup({ [R1]: 4400 * MB, [R2]: 100 * MB, [R3]: 0 });
+  assert.equal((await pickArtifactRepo(env, 50 * 1048576)).repo, R1, "50 MB still fits in -1 (4450 <= 4500)");
+  assert.equal((await pickArtifactRepo(env, 80 * 1048576)).repo, R2, "-1 has 4450 reserved+used now: 80 MB doesn't fit");
+  assert.equal(sizeReads, 2, "sizes are cached");
+  setup({ [R1]: null, [R2]: 4500 * MB, [R3]: 10 * MB });
+  assert.equal((await pickArtifactRepo(env, 1048576)).repo, R3, "unreadable -1 is tried only after the readable ones");
+  setup({ [R1]: null, [R2]: 4500 * MB, [R3]: 4500 * MB });
+  assert.equal((await pickArtifactRepo(env, 1048576)).repo, R1, "all readable ones full -> the unreadable one is tried");
+  setup({ [R1]: 4500 * MB, [R2]: 4500 * MB, [R3]: 4500 * MB });
+  assert.deepEqual(await pickArtifactRepo(env, 1048576), { error: "pool_full", maxMB: 4500, pool: 3 });
+  assert.deepEqual(await pickArtifactRepo(env, 4501 * 1048576), { error: "too_large_for_pool", maxMB: 4500, pool: 3 });
+  setup({});
+  assert.deepEqual(await pickArtifactRepo({ ARTIFACT_REPO: R1 }, 9e12), { repo: R1 }, "one repo: unchanged, no limit");
+  assert.equal(sizeReads, 0, "one repo: no size reads");
+});
+
+test("#70 /artifact: begin picks the repo; parts and manifest go to that repo; foreign repo refused", async () => {
+  setup({ [R1]: 4499 * MB, [R2]: 1 * MB, [R3]: 0 });
+  const b = await post("/artifact", { op: "begin", conversationId: "Conv-1", name: "a.bin", size: 2 * 1048576 });
+  const j = await b.json();
+  assert.equal(b.status, 200);
+  assert.equal(j.repo, R2);
+  const put = (repo) => {
+    const body = JSON.stringify({ message: "m", content: "AAAA" });
+    const q = "conversationId=Conv-1&uploadId=" + j.uploadId + "&name=a.bin&i=1&n=1" + (repo ? "&repo=" + encodeURIComponent(repo) : "");
+    return worker.fetch(new Request("https://w.example/artifact/put?" + q, {
+      method: "POST",
+      headers: { Origin: ORIGIN, "X-Access-Code": "owner-code", "Content-Type": "application/json", "Content-Length": String(body.length) },
+      body,
+    }), env, {});
+  };
+  const p = await put(R2);
+  assert.equal(p.status, 200);
+  assert.equal((await p.json()).repo, R2);
+  assert.ok(puts[0].startsWith("https://api.github.com/repos/" + R2 + "/contents/webchat-uploads/"));
+  assert.equal((await put("o/elsewhere")).status, 400, "bad_repo");
+  const m = await post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: j.uploadId, name: "a.bin", size: 2 * 1048576, parts: [{ bytes: 2 * 1048576, sha256: "", ok: true }], repo: R2 });
+  assert.equal((await m.json()).repo, R2);
+  assert.ok(puts.at(-1).startsWith("https://api.github.com/repos/" + R2 + "/contents/"));
+  assert.ok(puts.at(-1).endsWith("/MANIFEST.md"));
+  // step D through the route
+  setup({ [R1]: 4500 * MB, [R2]: 4500 * MB, [R3]: 4500 * MB });
+  const full = await post("/artifact", { op: "begin", conversationId: "Conv-1", name: "b.bin", size: 1048576 });
+  assert.equal(full.status, 413);
+  assert.equal((await full.json()).error, "pool_full");
+});
+
+test("#70 A: storage status for owner / admin /token answers only; /health shows readability + sizes, no names", async () => {
+  setup({ [R1]: 4200 * MB, [R2]: 4100 * MB, [R3]: null });
+  const s = await poolStatus(env);
+  assert.deepEqual(s, { pool: [{ repo: R1, mb: 4200 }, { repo: R2, mb: 4100 }, { repo: R3, mb: null }], maxMB: 4500, warnMB: 4000, warn: true });
+  setup({ [R1]: null, [R2]: null, [R3]: null });
+  assert.equal((await poolStatus(env)).warn, false, "nothing readable = no warning");
+  setup({ [R1]: 10 * MB, [R2]: 0, [R3]: 0 });
+  const own = await (await post("/token", {})).json();
+  assert.equal(own.storage.warn, false);
+  assert.equal(own.storage.pool[0].repo, R1);
+  const ravi = await (await post("/token", {}, "ravi-code")).json();
+  assert.equal(ravi.storage, undefined, "non-admin codes never get repo sizes");
+  const h = await (await worker.fetch(new Request("https://w.example/health?repos=1"), env, {})).json();
+  assert.deepEqual(h.repos.artifactsPool, [{ readable: true, mb: 10 }, { readable: true, mb: 0 }, { readable: true, mb: 0 }]);
+  assert.ok(!JSON.stringify(h).includes("art-1"), "no repo names in /health");
+});
+
+test("#70 web: storage.js message; files.js sends the chosen repo; app.js names the D refusals", async () => {
+  const window = { AGENT_WEBCHAT_CONFIG: { tokenEndpoint: "https://w.example/token" }, fetch: async () => ({ ok: true }) };
+  vm.runInContext(fs.readFileSync(new URL("../../web/storage.js", import.meta.url), "utf8"), vm.createContext({ window, JSON, String, Array }), { filename: "storage.js" });
+  const S = window.AgentStorage;
+  assert.equal(S.message({ warn: false, pool: [{ repo: R1, mb: 1 }] }), "");
+  assert.equal(S.message({ warn: true, pool: [{ repo: "o/agent-webchat-artifcats-1", mb: 4200 }, { repo: "o/x-2", mb: null }], maxMB: 4500, warnMB: 4000 }),
+    "⚠ Artifacts storage: agent-webchat-artifcats-1 4.1 GB, x-2 ? (limit 4.4 GB per repo, warning from 3.9 GB) - add a repo to the pool (agent-webchat-config docs/ARTIFACTS-EXPANSION.md).");
+  const files = fs.readFileSync(new URL("../../web/files.js", import.meta.url), "utf8");
+  assert.ok(files.includes('"&repo=" + encodeURIComponent(art.repo)') && files.includes("repo: art.repo || \"\""));
+  const app = fs.readFileSync(new URL("../../web/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes("every artifacts repo is full") && app.includes('["too_large", "too_large_for_pool", "pool_full"]'));
+  const idx = fs.readFileSync(new URL("../../web/index.html", import.meta.url), "utf8");
+  assert.ok(idx.indexOf('src="storage.js"') > 0 && idx.indexOf('src="storage.js"') < idx.indexOf('src="app.js"'));
+});

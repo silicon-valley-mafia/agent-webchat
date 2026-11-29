@@ -23,6 +23,7 @@
  *     "spark": { "name": "SPARK", "initials": "SP", "num": 2, "routes": ["coach"], "secretName": "DL_SPARK" }
  *   },                                                  secretName = a Worker secret, or a key of the AGENT_SECRETS secret
  *   "repos": { "logs": "owner/repo", "artifacts": "owner/repo" }   #52: where NEW logs / uploads are written
+ *            "artifacts": ["owner/a-1", "owner/a-2"], "artifactsMaxMB": 4500, "artifactsWarnMB": 4000   #70: a pool
  *            + "oldLogs": ["owner/old-logs"]                  #52 part 2: older logs repos, only read (History etc.)
  * }
  * A key set here wins over the same key in ACCESS_CODES; a key left out falls back to ACCESS_CODES.
@@ -99,6 +100,22 @@ function normRepos(raw) {
   const out = {};
   if (!isObj(raw)) return out;
   for (const k of ["logs", "artifacts"]) if (typeof raw[k] === "string" && REPO_RE.test(raw[k].trim())) out[k] = raw[k].trim();
+  // TODO #70: "artifacts" as a list = a POOL (at most 5, in order); uploads go to the first repo with room
+  if (Array.isArray(raw.artifacts)) {
+    const pool = [];
+    for (const r of raw.artifacts) {
+      const t = typeof r === "string" ? r.trim() : "";
+      if (t && REPO_RE.test(t) && pool.indexOf(t) < 0 && pool.length < 5) pool.push(t);
+    }
+    if (pool.length) {
+      out.artifacts = pool[0];
+      out.artifactsPool = pool;
+    }
+  }
+  for (const k of ["artifactsMaxMB", "artifactsWarnMB"]) {
+    const n = Number(raw[k]);
+    if (Number.isInteger(n) && n >= 50 && n <= 100000) out[k] = n;
+  }
   // TODO #52 part 2: older logs repos, only READ (History, transcripts, #49 owner records); at most 5
   if (Array.isArray(raw.oldLogs)) {
     const old = [];

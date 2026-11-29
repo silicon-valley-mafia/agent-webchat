@@ -349,9 +349,9 @@
           if (x.keep) { keep.push(x.keep); return; }
           var f = x.file;
           var art = saving ? F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).catch(function (e) {
-            notice("Not saved to GitHub: " + f.name + " (" + (e.code === "too_large" ? "larger than the Worker's ARTIFACT_MAX_BYTES" : e.message) + ")", { autoHideMs: 600000 });
+            notice("Not saved to GitHub: " + f.name + " (" + (e.code === "too_large" ? "larger than the Worker's ARTIFACT_MAX_BYTES" : e.code === "too_large_for_pool" ? "larger than one artifacts repo may hold (" + (e.maxMB || "?") + " MB)" : e.code === "pool_full" ? "every artifacts repo is full - the owner needs to add a repo" : e.message) + ")", { autoHideMs: 600000 });
             // TODO #24: retry the whole save (a new upload folder); "too large" can't get better by retrying
-            if (e.code !== "too_large") retryButton("🔁 Retry save", function () {
+            if (["too_large", "too_large_for_pool", "pool_full"].indexOf(e.code) < 0) retryButton("🔁 Retry save", function () {
               F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).then(function (a2) {
                 if (a2) queueArtifact(s, f, a2, true);
               }).catch(function (e2) { notice("Still not saved to GitHub: " + f.name + " (" + e2.message + ")", { autoHideMs: 600000 }); });

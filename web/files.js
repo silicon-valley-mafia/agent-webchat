@@ -254,7 +254,7 @@
       method: "POST",
       headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" },
       body: JSON.stringify({ op: "begin", conversationId: ctx.conversationId, name: file.name || "file", size: file.size, type: file.type })
-    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || "HTTP " + r.status); e.code = j.error; throw e; } return j.enabled ? j : null; }); });
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || "HTTP " + r.status); e.code = j.error; e.maxMB = j.maxMB; throw e; } return j.enabled ? j : null; }); });
   }
 
   /**
@@ -280,7 +280,7 @@
         var msg = "webchat upload: " + (file.name || "file") + (n > 1 ? " part " + i + "/" + n : "");
         var body = new Blob(['{"message":', JSON.stringify(msg), ',"content":"', v[0], '"}'], { type: "application/json" });
         var qs = "conversationId=" + encodeURIComponent(ctx.conversationId) + "&uploadId=" + encodeURIComponent(art.uploadId) +
-          "&name=" + encodeURIComponent(file.name || "file") + "&i=" + i + "&n=" + n;
+          "&name=" + encodeURIComponent(file.name || "file") + "&i=" + i + "&n=" + n + (art.repo ? "&repo=" + encodeURIComponent(art.repo) : ""); // TODO #70
         var attempt = function (k) {
           return fetch(ctx.base + "/artifact/put?" + qs, { method: "POST", headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" }, body: body })
             .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); },
@@ -299,7 +299,7 @@
         return fetch(ctx.base + "/artifact", {
           method: "POST",
           headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" },
-          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: wholeOk ? whole.hex() : "", parts: results, attempt: art.attempt || 0 })
+          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: wholeOk ? whole.hex() : "", parts: results, attempt: art.attempt || 0, repo: art.repo || "" })
         }).then(function (r) { return r.ok; }, function () { return false; });
       })
       .then(function (manifestOk) {

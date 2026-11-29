@@ -1,0 +1,37 @@
+[
+ {
+  "file": "worker/src/main.js",
+  "find": "import { saveEnabled, saveExport } from \"./save.js\";\n",
+  "replace": "import { saveEnabled, saveExport } from \"./save.js\";\nimport { identityFor, handleVerify } from \"./identity.js\"; // TODO #62\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "      plans: v.plans === true,\n    };\n",
+  "replace": "      plans: v.plans === true,\n      // TODO #62: identity header on the first message of each chat with this agent (config \"identityHeader\": true)\n      ...(v.identityHeader === true ? { identityHeader: true } : {}),\n    };\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "export const OWN_ROUTES = new Set([\"/agents\", \"/file\", \"/save\"]);",
+  "replace": "export const OWN_ROUTES = new Set([\"/agents\", \"/file\", \"/save\", \"/verify\"]);"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "    if (url.pathname === \"/save\") return handleSave(request, env, ctx, registry); // TODO #57\n",
+  "replace": "    if (url.pathname === \"/save\") return handleSave(request, env, ctx, registry); // TODO #57\n    if (url.pathname === \"/verify\") return handleVerify(request, env, originOf(request, env)); // TODO #62 (admin codes only)\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "      if (h) j.header = h;\n",
+  "replace": "      // TODO #62: identity block for agents with \"identityHeader\": true - written and signed here; header.js puts it on\n      // the first message only (header.first), above the person's own text\n      const idb = a.identityHeader\n        ? await identityFor(env, { person, role: j.role, agent: a, conversationId: j.conversationId || \"\", via: url.pathname === \"/resume\" ? \"resume\" : \"new chat\" })\n        : \"\";\n      if (h || idb) j.header = idb ? { ...(h || { text: \"\", every: 0 }), first: idb } : h;\n"
+ },
+ {
+  "file": "worker/src/config.js",
+  "find": "    if (typeof v.plans === \"boolean\") a.plans = v.plans;\n",
+  "replace": "    if (typeof v.plans === \"boolean\") a.plans = v.plans;\n    if (typeof v.identityHeader === \"boolean\") a.identityHeader = v.identityHeader; // TODO #62 (per agent, default off)\n"
+ },
+ {
+  "file": "worker/test/config.test.js",
+  "find": "import { loadConfig, normalizeConfig, normHeader, configEntry, personHeader, _resetConfigCache } from \"../src/config.js\";\n",
+  "replace": "import { loadConfig, normalizeConfig, normHeader, configEntry, personHeader, _resetConfigCache } from \"../src/config.js\";\nimport \"./identity.test.js\"; // TODO #62 tests ride along (CI test list unchanged)\n"
+ }
+]

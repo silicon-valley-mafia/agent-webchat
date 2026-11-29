@@ -41,6 +41,7 @@ window.AGENT_WEBCHAT_CONFIG = {
   routeToggle: true,          // web/route.js - "➡ Pass on to Coach" chip for agents with "routes" in AGENTS (TODO #37b)
   routeMarker: "both",        // "both" = visible "[route: coach]" first line + channelData (the agent's AI only sees text); "channelData" = old way
   sessionHeader: true,        // web/header.js - your session header from the private config branch on message 1, then every N (TODO #51)
+  pinContext: true,           // web/pin.js - 📌 pinned text added to your next / every message, per agent (TODO #38)
   copyPrompt: true,           // web/copyprompt.js - Copy / Reuse under the messages you send (TODO #50)
   starterPrompts: true,       // web/starters.js - prompt chips on an empty chat, for agents with "starters" (TODO #45)
   handoffButton: true,        // web/starters.js - 📝 Hand-off button: asks the agent to write its hand-off file (TODO #47)

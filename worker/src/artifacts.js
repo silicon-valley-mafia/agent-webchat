@@ -14,7 +14,7 @@ export const MAX_BODY = 100000000;
 /** Largest raw part whose base64 JSON body still fits under MAX_BODY (~71.5 MiB). */
 export const MAX_PART = 3 * Math.floor((MAX_BODY - 8192) / 4);
 export const DEFAULT_PART = 70 * 1024 * 1024;
-export const MAX_PARTS = 100;
+export const MAX_PARTS = 1000; // TODO #5: was 100 (~6.8 GiB at 70 MiB parts); now ~68 GiB
 export const UPLOAD_ID_RE = /^(\d{4})(\d{2})(\d{2})-(\d{6})-([a-z0-9]{4})$/;
 
 function artifactRepo(env) {
@@ -32,7 +32,7 @@ export function partBytes(env) {
 }
 function maxArtifactBytes(env) {
   const n = parseInt(env.ARTIFACT_MAX_BYTES || "", 10);
-  return n > 0 ? n : 1024 * 1024 * 1024;
+  return n > 0 ? n : Infinity; // TODO #5: "0", "off" or unset = no size cap (was 1 GiB)
 }
 
 /** Keeps the extension, drops path separators and odd characters. */
@@ -133,7 +133,7 @@ export async function handleArtifact(env, origin, person, body) {
   const n = Math.max(1, Math.ceil(size / pb));
 
   if (body.op === "begin") {
-    if (size > maxArtifactBytes(env) || n > MAX_PARTS) return json({ error: "too_large", max: maxArtifactBytes(env) }, 413, origin);
+    if (size > maxArtifactBytes(env) || n > MAX_PARTS) return json({ error: "too_large", max: Number.isFinite(maxArtifactBytes(env)) ? maxArtifactBytes(env) : null, maxParts: MAX_PARTS }, 413, origin);
     const uploadId = newUploadId(env);
     const folder = artifactFolder(person, id, uploadId, agentNum(env));
     const names = Array.from({ length: n }, (_, i) => partName(name, i + 1, n));

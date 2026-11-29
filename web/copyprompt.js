@@ -106,6 +106,58 @@
     return api.stripHeader(contentOf(b).innerText || contentOf(b).textContent || "");
   }
 
+  // ---------- #28 (owner OK 2026-11-29 12:12 IST): Resend under each prompt, Regenerate under the newest reply ----------
+  // Copilot Studio has no "regenerate" API: both simply send the prompt again into the same chat (the agent also sees
+  // its earlier answer). Sent through Web Chat's store like a typed message, so the session header (#51), pinned
+  // text (#38) and the prompt queue (#35) all apply. Main chat only (needs __agentWebchat). Off: resendPrompt: false.
+  function canSend() { var a = root.__agentWebchat; return cfg.resendPrompt !== false && !!a && typeof a.cur === "function"; }
+  api.canSend = canSend;
+  /** Sends text into the open chat; false when there is nothing to send or no chat. */
+  api.resend = function (text) {
+    var a = root.__agentWebchat, s = a && typeof a.cur === "function" ? a.cur() : null;
+    var t = String(text == null ? "" : text).trim();
+    if (!t || !s || !s.store || typeof s.store.dispatch !== "function") return false;
+    s.store.dispatch({ type: "WEB_CHAT/SEND_MESSAGE", payload: { text: t, method: "keyboard" } });
+    return true;
+  };
+  /** Pure: bubbles in page order [{user, text}] -> {bot, user}: the newest agent reply and the prompt before it, or null. */
+  api.lastPair = function (list) {
+    list = list || [];
+    var bot = -1;
+    for (var i = list.length - 1; i >= 0; i--) if (list[i] && !list[i].user) { bot = i; break; }
+    if (bot < 0) return null;
+    for (var j = bot - 1; j >= 0; j--) if (list[j] && list[j].user && list[j].text) return { bot: bot, user: j };
+    return null;
+  };
+  /** Puts the one "Regenerate" button under the newest visible agent reply (moves it when a newer reply arrives). */
+  api.placeRegen = function (scope) {
+    var d = root.document;
+    if (!d || typeof d.querySelector !== "function" || !canSend()) return false;
+    var where = scope && typeof scope.querySelectorAll === "function" ? scope : d;
+    if (typeof where.querySelectorAll !== "function") return false;
+    var all = where.querySelectorAll(".webchat__bubble");
+    var list = [], els = [];
+    for (var i = 0; i < all.length; i++) {
+      var b = all[i];
+      if (b.offsetParent === null) continue; // a parked chat (Chats sidebar) or hidden
+      var u = !!(b.classList && b.classList.contains("webchat__bubble--from-user"));
+      list.push({ user: u, text: u ? typedText(b) : "" });
+      els.push(b);
+    }
+    var p = api.lastPair(list), want = p ? els[p.bot] : null;
+    var old = d.querySelector(".aw-regen");
+    if (old && want && old.parentNode === want && old.__awFor === els[p.user]) return false;
+    if (old) old.remove();
+    if (!want) return false;
+    var prompt = els[p.user];
+    var bar = d.createElement("div");
+    bar.className = "aw-ptools aw-regen";
+    bar.__awFor = prompt;
+    bar.appendChild(btn("\u21bb Regenerate", "Ask the agent the prompt before this reply again (same chat - it also sees this answer)", function () { api.resend(typedText(prompt)); }));
+    want.appendChild(bar);
+    return true;
+  };
+
   function btn(label, title, onClick) {
     var x = root.document.createElement("button");
     x.type = "button";
@@ -128,11 +180,14 @@
       bar.className = "aw-ptools";
       (function (bubble) {
         bar.appendChild(btn("Copy", "Copy this prompt", function (x) { api.copy(typedText(bubble), x); }));
-        bar.appendChild(btn("Reuse", "Put this prompt back in the send box", function () { api.reuse(bubble); }));
+        bar.appendChild(btn("Reuse", "Put this prompt back in the send box to edit it and send it again", function () { api.reuse(bubble); }));
+        // #28: Resend = the same prompt again, as it is (text only; attachments are not sent again)
+        if (canSend()) bar.appendChild(btn("Resend", "Send this prompt again as it is (text only - attachments are not sent again)", function () { api.resend(typedText(bubble)); }));
       })(b);
       b.appendChild(bar);
       added++;
     }
+    try { api.placeRegen(scope); } catch (e) {} // #28: never break the Copy / Reuse bars
     return added;
   };
 
@@ -147,6 +202,7 @@
     ".webchat__bubble--from-user:hover .aw-ptools,.aw-ptools:focus-within{opacity:1}" +
     ".aw-ptool{font:inherit;font-size:11px;line-height:1.4;padding:1px 7px;border-radius:9px;border:1px solid currentColor;" +
     "background:transparent;color:inherit;cursor:pointer;opacity:.8}.aw-ptool:hover{opacity:1}" +
+    ".aw-regen{justify-content:flex-start}.webchat__bubble:hover .aw-regen{opacity:1}" +
     "@media (hover:none){.aw-ptools{opacity:.8}}";
   (doc.head || doc.documentElement).appendChild(css);
 

@@ -36,6 +36,7 @@ import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
 import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
 import { poolOn, poolStatus } from "./pool.js"; // TODO #70 (artifacts repo pool)
+import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -423,9 +424,51 @@ async function handleSave(request, env, ctx, registry) {
  * (up to ~100 MB) is passed through untouched.
  */
 const ART_ROUTES = new Set(["/artifact", "/artifact/put"]);
+
+/**
+ * TODO #7: per-person upload rules (who may save attachment originals to the artifacts repos, and how big).
+ *   config people.<slug>.uploads: false -> refused (403 uploads_off); role "readOnly" -> refused (403 read_only, like
+ *   💾 Save); uploadMaxMB: N -> a file over N MB is refused (413 too_large_for_person). Admin codes: always allowed.
+ * Only the GitHub copy is affected; what the page sends to the agent over Direct Line is unchanged.
+ * -> {on, why?, maxMB}
+ */
+export function uploadRules(env, code, person, cfg) {
+  if (person && person.admin) return { on: true, maxMB: null };
+  const c = configEntry(cfg, person) || {};
+  if (personRole(env, code, person, cfg) === "readOnly") return { on: false, why: "read_only", maxMB: null };
+  if (c.uploads === false) return { on: false, why: "uploads_off", maxMB: null };
+  return { on: true, maxMB: Number.isInteger(c.uploadMaxMB) ? c.uploadMaxMB : null };
+}
+/** TODO #7 (pure): {status, body} to refuse this upload request, or null. q = /artifact JSON body or {n} of a put. */
+export function uploadCheck(rules, path, q, pb) {
+  if (!rules.on) {
+    const msg = rules.why === "read_only" ? "Read-only access: attachments are not saved to GitHub." : "Saving attachments to GitHub is switched off for you (owner setting).";
+    return { status: 403, body: { error: rules.why, message: msg } };
+  }
+  if (!rules.maxMB) return null;
+  const max = rules.maxMB * 1048576;
+  const over = path === "/artifact" ? q && q.op === "begin" && Number.isInteger(q.size) && q.size > max
+    : path === "/artifact/put" ? q && Number.isInteger(q.n) && q.n > 1 && (q.n - 1) * pb >= max : false;
+  if (!over) return null;
+  return { status: 413, body: { error: "too_large_for_person", maxMB: rules.maxMB, message: "Larger than your limit of " + rules.maxMB + " MB, so the original was not saved to GitHub." } };
+}
+
 async function artifactRoute(request, env, env0, ctx, registry) {
   const requested = (request.headers.get("X-Agent") || "").trim();
   const origin = originOf(request, env);
+  // TODO #7: per-person upload rules, for every upload request (with or without X-Agent)
+  if (origin && request.method === "POST") {
+    const code0 = request.headers.get("X-Access-Code") || "";
+    const p0 = await identify(env, code0);
+    if (p0) {
+      const cf0 = await configFor(env, p0, origin);
+      if (cf0.deny) return cf0.deny;
+      const u = new URL(request.url);
+      const q = u.pathname === "/artifact" ? (await request.clone().json().catch(() => null)) || {} : { n: parseInt(u.searchParams.get("n") || "", 10) };
+      const deny = uploadCheck(uploadRules(env, code0, p0, cf0.cfg), u.pathname, q, partBytes(env0));
+      if (deny) return json(deny.body, deny.status, origin);
+    }
+  }
   if (!requested || !origin || request.method !== "POST" || !registry.length) return worker.fetch(request, env0, ctx);
   const code = request.headers.get("X-Access-Code") || "";
   const person = await identify(env, code);
@@ -528,6 +571,8 @@ export default {
       if (!j) return res;
       j.agent = { id: a.id, name: a.name, initials: a.initials, ...(a.color ? { color: a.color } : {}) }; // + #56c colour
       j.role = personRole(env, code, person, cf.cfg); // TODO #7 (advisory, see personRole)
+      const up = uploadRules(env, code, person, cf.cfg); // TODO #7: may this person save attachments to GitHub?
+      j.uploads = { on: up.on, ...(up.maxMB ? { maxMB: up.maxMB } : {}) };
       const h = personHeader(cf.cfg, person); // TODO #51: web/header.js puts it on top of the first / every N-th message
       // TODO #62: identity block for agents with "identityHeader": true - written and signed here; header.js puts it on
       // the first message only (header.first), above the person's own text

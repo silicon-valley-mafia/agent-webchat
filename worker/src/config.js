@@ -87,6 +87,7 @@ function normAgents(raw) {
     // TODO #45 / #46: starter prompt chips on an empty chat (up to 6), plan board in this agent's chats
     if (Array.isArray(v.starters)) a.starters = v.starters.filter((x) => typeof x === "string" && x.trim() && x.length <= 300).map((x) => x.trim()).slice(0, 6);
     if (typeof v.plans === "boolean") a.plans = v.plans;
+    if (typeof v.identityHeader === "boolean") a.identityHeader = v.identityHeader; // TODO #62 (per agent, default off)
     if (typeof v.secretName === "string" && SECRET_NAME_RE.test(v.secretName)) a.secretName = v.secretName;
     out[id] = a;
   }

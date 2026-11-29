@@ -1,0 +1,47 @@
+✖ #24 retry save: files.js sends the attempt; the Worker writes MANIFEST.retry<N>.md (7.355912ms)
+✔ pages: new scripts on index.html (before app.js) and pin/header/feedback on group.html (before group.js) (2.013355ms)
+✔ #38 next message only: added once, then switched off (3.249892ms)
+✔ #38 every message: stays on; events untouched (1.641312ms)
+✔ #38 with #62 identity and #51 text: one block, order identity, text, pin (1.42052ms)
+✔ #38 per agent: the conversation's agent (agents.js map) decides which pin (1.21667ms)
+✔ #38 off, empty, too long, switch (3.346061ms)
+✔ preflight for /agents: 204 with the allowed origin and headers (29.173857ms)
+✔ preflight for /agents from a foreign origin is refused (1.275148ms)
+✔ preflight for index.js routes is unchanged (204 + X-Agent added) (2.949422ms)
+✔ headings, paragraphs, emphasis, strikethrough, inline code (4.959622ms)
+✔ raw HTML and script stay escaped; only http(s)/mailto links (0.739069ms)
+✔ autolinks: <url>, bare https:// and www. (0.282346ms)
+✔ tables with alignment, inline code with a pipe, missing cells (0.714693ms)
+✔ lists: bullets, ordered with start, nested, task list, loose (1.145056ms)
+✔ code fences: language, exact content, unclosed fence, ~~~ (0.480055ms)
+✔ blockquote, hr, nested quote content (0.48787ms)
+✔ History mode drops <details>/<summary> lines and keeps the transcript header table (0.646546ms)
+✔ prompts: session header folded, route line as chip, body rendered (1.547256ms)
+✔ #58 codeText: copies exactly the code (tabs, <, &, trailing newline), never the button (0.634173ms)
+✔ History renderer swap and off switch (3.405723ms)
+✔ GitHub alerts: > [!NOTE] ... becomes a coloured box; a lone marker or unknown kind stays a quote (0.387773ms)
+✔ emoji shortcodes: known ones replaced, unknown and code spans untouched, times safe (0.490996ms)
+✔ fenceLangs: languages of fenced blocks in order, closing fences ignored (0.430063ms)
+✔ code colours: vendored highlight.js (incl. verilog / tcl) + highlight() on a code element (50.040253ms)
+✔ #57 short time: today = time only, other day = weekday date + time, other year adds the year (26.728709ms)
+--
+✖ #24 retry save: files.js sends the attempt; the Worker writes MANIFEST.retry<N>.md (27.14726ms)
+✔ pages: new scripts on index.html (before app.js) and pin/header/feedback on group.html (before group.js) (1.202743ms)
+ℹ tests 306
+ℹ suites 0
+ℹ pass 304
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2007.913872
+
+✖ failing tests:
+
+test at test/web77.test.js:83:1
+✖ #24 retry save: files.js sends the attempt; the Worker writes MANIFEST.retry<N>.md (7.355912ms)
+  ReferenceError: fetch is not defined
+
+test at test/web77.test.js:83:1
+✖ #24 retry save: files.js sends the attempt; the Worker writes MANIFEST.retry<N>.md (27.14726ms)
+  ReferenceError: fetch is not defined

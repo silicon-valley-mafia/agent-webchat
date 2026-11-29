@@ -43,6 +43,16 @@ jobs:
           fi
           grep tokenEndpoint web/config.js
 
+      # 2026-11-29 (#28 version stamp): web/extras.js shows "build <sha> · <IST time>" in the header and offers a reload
+      # when a newer deploy exists. The placeholder __AW_BUILD__ is replaced here only (the repo copy keeps it).
+      - name: Stamp the build into web/extras.js
+        run: |
+          if [ -f web/extras.js ]; then
+            STAMP="${GITHUB_SHA} $(TZ=Asia/Kolkata date '+%Y-%m-%dT%H:%M')"
+            sed -i "s#__AW_BUILD__#${STAMP}#" web/extras.js
+            grep -o 'var BUILD = "[^"]*"' web/extras.js
+          fi
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

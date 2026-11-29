@@ -13,6 +13,7 @@ import "./colors56.test.js"; // TODO #56c: agent colours from the config repo
 import "./manage20.test.js"; // TODO #20: Manage agents (hide / reorder / default, per browser)
 import "./rules7.test.js"; // TODO #7: per-person upload rules
 import "./gate7.test.js"; // TODO #7: code expiry + per-person rate limit
+import "./extras.test.js"; // #28 ideas: draft autosave, reconnect banner, version stamp
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

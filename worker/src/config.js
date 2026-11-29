@@ -65,6 +65,8 @@ export function normHeader(h) {
 }
 
 const AGENT_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+/** TODO #56c: an agent's colour, #rrggbb only (it ends up in CSS). */
+export const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 /** Name of a Worker secret (TODO #53): the config may NAME a secret, never contain one. */
 export const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** owner/repo */
@@ -89,6 +91,7 @@ function normAgents(raw) {
     if (Array.isArray(v.starters)) a.starters = v.starters.filter((x) => typeof x === "string" && x.trim() && x.length <= 300).map((x) => x.trim()).slice(0, 6);
     if (typeof v.plans === "boolean") a.plans = v.plans;
     if (typeof v.identityHeader === "boolean") a.identityHeader = v.identityHeader; // TODO #62 (per agent, default off)
+    if (typeof v.color === "string" && COLOR_RE.test(v.color.trim())) a.color = v.color.trim().toLowerCase(); // TODO #56c
     if (typeof v.secretName === "string" && SECRET_NAME_RE.test(v.secretName)) a.secretName = v.secretName;
     out[id] = a;
   }

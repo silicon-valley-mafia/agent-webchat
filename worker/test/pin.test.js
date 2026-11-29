@@ -9,6 +9,7 @@ import "./thinking.test.js"; // TODO #3: POST /thinking -> <session folder>/thin
 import "./pool.test.js"; // TODO #70: artifacts repo pool, storage notice, step D refusals
 import "./reasoning.test.js"; // TODO #3 part 3: 💭 reasoning in History View / Download / Save
 import "./history29.test.js"; // TODO #29: paged History
+import "./colors56.test.js"; // TODO #56c: agent colours from the config repo
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

@@ -18,6 +18,7 @@ import "./resend28.test.js"; // #28 resend / regenerate + #33 step 3 other devic
 import "./thinkpref75.test.js"; // #75 owner-only 💭 Show thinking switch
 import "./prompt74.test.js"; // #74 multi-line prompt: every line once
 import "./skins26.test.js"; // #26 more skins, layouts (full redesigns), 🎨 menu
+import "./skins26b.test.js"; // #26 round 2: 10 more skins + 7 more layouts
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

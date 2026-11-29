@@ -22,6 +22,9 @@ DEFAULT_AGENT_INITIALS = "GH"
 # config/people.json (TODO #51, docs/CONFIG.md), read with the AGENT_SYSTEM_PAT secret. "off" = secrets only, as before.
 CONFIG_REPO = "silicon-valley-mafia/agent-webchat-config"
 CONFIG_BRANCH = "main"
+# History in pages of a few days (TODO #29, src/historypage.js). "off" = the old single recursive read of the logs repo.
+HISTORY_PAGED = "on"
+HISTORY_DAYS = "7"
 
 # Secrets - NEVER put them in this file. Set them with:
 #   npx wrangler secret put DIRECTLINE_SECRET

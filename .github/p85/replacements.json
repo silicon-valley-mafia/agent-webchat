@@ -1,0 +1,27 @@
+[
+ {
+  "file": "worker/src/config.js",
+  "find": "    if (Number.isInteger(v.uploadMaxMB) && v.uploadMaxMB >= 1 && v.uploadMaxMB <= 100000) e.uploadMaxMB = v.uploadMaxMB;\n",
+  "replace": "    if (Number.isInteger(v.uploadMaxMB) && v.uploadMaxMB >= 1 && v.uploadMaxMB <= 100000) e.uploadMaxMB = v.uploadMaxMB;\n    // TODO #7: \"expires\": \"YYYY-MM-DD\" = the code stops working after that day (IST); \"ratePerMin\": N = this person's\n    // own request limit per minute (1-1000), on top of the per-IP limits. Admin codes ignore both.\n    if (typeof v.expires === \"string\" && /^\\d{4}-\\d{2}-\\d{2}$/.test(v.expires.trim()) && Number.isFinite(Date.parse(v.expires.trim() + \"T00:00:00Z\"))) e.expires = v.expires.trim();\n    if (Number.isInteger(v.ratePerMin) && v.ratePerMin >= 1 && v.ratePerMin <= 1000) e.ratePerMin = v.ratePerMin;\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "const ART_ROUTES = new Set([\"/artifact\", \"/artifact/put\"]);\n",
+  "replace": "const ART_ROUTES = new Set([\"/artifact\", \"/artifact/put\"]);\n\n/** TODO #7 (pure): the moment a config \"expires\" day ends (23:59:59.999 IST), as ms; NaN when there is none. */\nexport function expiryEnd(expires) {\n  return typeof expires === \"string\" ? Date.parse(expires + \"T23:59:59.999+05:30\") : NaN;\n}\n/**\n * TODO #7: per-person gate run before every route. entry = the person's config entry. -> {status, body} or null.\n *   expired code -> 403 code_expired; over the person's own ratePerMin -> 429 rate_limited. Admin codes: never.\n * limited(key, n) is the rate limiter (index.js rateLimited); it is only called when ratePerMin is set.\n */\nexport function personGate(entry, person, now, limited) {\n  if (!entry || !person || person.admin) return null;\n  const end = expiryEnd(entry.expires);\n  if (Number.isFinite(end) && now > end) {\n    return { status: 403, body: { error: \"code_expired\", expires: entry.expires, message: \"This access code expired on \" + entry.expires + \". Ask the owner for a new one.\" } };\n  }\n  if (entry.ratePerMin && limited(\"person:\" + person.slug, entry.ratePerMin)) {\n    return { status: 429, body: { error: \"rate_limited\", limit: entry.ratePerMin, message: \"Too many requests - your limit is \" + entry.ratePerMin + \" per minute.\" } };\n  }\n  return null;\n}\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "    const registry = agentRegistry(env);\n    const env0 = baseEnv(env, registry);\n",
+  "replace": "    const registry = agentRegistry(env);\n    const env0 = baseEnv(env, registry);\n    // TODO #7: code expiry + per-person rate limit (config people.<slug>.expires / ratePerMin), for every route\n    if (request.method !== \"OPTIONS\" && url.pathname !== \"/health\" && cfg0 && cfg0.data) {\n      const code1 = request.headers.get(\"X-Access-Code\") || \"\";\n      const p1 = code1 ? await identify(env, code1) : null;\n      const gate = p1 ? personGate(configEntry(cfg0, p1), p1, Date.now(), rateLimited) : null;\n      if (gate) return json(gate.body, gate.status, originOf(request, env) || null);\n    }\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "      j.uploads = { on: up.on, ...(up.maxMB ? { maxMB: up.maxMB } : {}) };\n",
+  "replace": "      j.uploads = { on: up.on, ...(up.maxMB ? { maxMB: up.maxMB } : {}) };\n      const ce = configEntry(cf.cfg, person); // TODO #7: the page can say when the code runs out\n      if (!person.admin && ce && ce.expires) j.expires = ce.expires;\n"
+ },
+ {
+  "file": "worker/test/pin.test.js",
+  "find": "import \"./rules7.test.js\"; // TODO #7: per-person upload rules\n",
+  "replace": "import \"./rules7.test.js\"; // TODO #7: per-person upload rules\nimport \"./gate7.test.js\"; // TODO #7: code expiry + per-person rate limit\n"
+ }
+]

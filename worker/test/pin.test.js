@@ -11,6 +11,7 @@ import "./reasoning.test.js"; // TODO #3 part 3: 💭 reasoning in History View 
 import "./history29.test.js"; // TODO #29: paged History
 import "./colors56.test.js"; // TODO #56c: agent colours from the config repo
 import "./manage20.test.js"; // TODO #20: Manage agents (hide / reorder / default, per browser)
+import "./rules7.test.js"; // TODO #7: per-person upload rules
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

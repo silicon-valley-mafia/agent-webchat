@@ -20,6 +20,7 @@ import "./prompt74.test.js"; // #74 multi-line prompt: every line once
 import "./skins26.test.js"; // #26 more skins, layouts (full redesigns), 🎨 menu
 import "./skins26b.test.js"; // #26 round 2: 10 more skins + 7 more layouts
 import "./skins26c.test.js"; // #26 round 3: 10 more skins + 7 more layouts
+import "./skins26d.test.js"; // #26 round 4: 10 more skins + 7 more layouts
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

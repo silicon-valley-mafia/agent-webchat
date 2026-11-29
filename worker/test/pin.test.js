@@ -16,6 +16,7 @@ import "./gate7.test.js"; // TODO #7: code expiry + per-person rate limit
 import "./extras.test.js"; // #28 ideas: draft autosave, reconnect banner, version stamp
 import "./resend28.test.js"; // #28 resend / regenerate + #33 step 3 other devices
 import "./thinkpref75.test.js"; // #75 owner-only 💭 Show thinking switch
+import "./prompt74.test.js"; // #74 multi-line prompt: every line once
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

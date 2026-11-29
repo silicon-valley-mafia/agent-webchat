@@ -44,7 +44,12 @@
     });
     return out.join("\n");
   }
-  var api = { targets: targets, toggle: toggle, settleAfter: settleAfter, markdown: markdown, MAX: MAX };
+  /** TODO #56c: background tint for an agent colour (#rrggbb from the config repo), or "" for anything else. */
+  function tint(hex, isDark) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ""))) return "";
+    return isDark ? "color-mix(in srgb, " + hex + " 24%, #0f1420)" : "color-mix(in srgb, " + hex + " 14%, #ffffff)";
+  }
+  var api = { targets: targets, toggle: toggle, settleAfter: settleAfter, markdown: markdown, tint: tint, MAX: MAX };
   root.AgentGroup = api;
 
   var doc = root.document;
@@ -137,6 +142,8 @@
     col.className = "gcol"; col.setAttribute("data-i", i);
     col.innerHTML = '<div class="ghead"><b></b><span class="gstate" aria-live="polite"></span></div><div class="gwc"></div>';
     col.querySelector("b").textContent = a.name;
+    // TODO #56c: the agent's own colour from the config repo instead of the colour of its column number
+    if (cfg.agentColors !== false && tint(a.color, false)) { col.style.setProperty("--aw-a", a.color); col.style.setProperty("--aw-t", tint(a.color, dark())); }
     $("gcols").appendChild(col);
     return { agent: a, col: col, wc: col.querySelector(".gwc"), state: col.querySelector(".gstate"), log: [], working: false, timer: null, sentAt: 0, firstMs: null, logged: 0 };
   }
@@ -244,6 +251,7 @@
       var b = doc.createElement("button");
       b.type = "button"; b.setAttribute("aria-selected", i === st.tab ? "true" : "false");
       b.textContent = m.agent.name + (m.working ? " …" : "") + (m.unread && i !== st.tab ? " •" : "");
+      if (cfg.agentColors !== false && tint(m.agent.color, false)) { b.style.borderBottom = "3px solid"; b.style.borderBottomColor = m.agent.color; } // #56c
       b.addEventListener("click", function () { st.tab = i; m.unread = false; showTab(); paintTabs(); });
       bar.appendChild(b);
     });

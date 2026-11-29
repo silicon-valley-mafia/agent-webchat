@@ -135,6 +135,13 @@ html.aw-agentcolors #gtabs button:nth-child(3) { border-bottom: 3px solid #8250d
 html.aw-agentcolors #gtabs button:nth-child(4) { border-bottom: 3px solid #cf222e; }
 html.aw-agentcolors #gtabs button:nth-child(5) { border-bottom: 3px solid #bc4c00; }
 html.aw-agentcolors #gtabs button:nth-child(6) { border-bottom: 3px solid #1b7c83; }
+/* #56c part 2: an agent's own colour from the config repo ("agents": {"<id>": {"color": "#rrggbb"}}). Group columns get it
+ * inline from group.js (wins over the column-number colours above); the main page gets --aw-agent from agents.js. */
+html.aw-agentcolor:not([data-skin="contrast"]) #title { box-shadow: inset 0 -3px 0 var(--aw-agent); }
+html.aw-agentcolor:not([data-skin="contrast"]) #agentpick { border-color: var(--aw-agent); box-shadow: inset 4px 0 0 var(--aw-agent); }
+html.aw-agentcolor:not([data-skin="contrast"]) #chatwrap .webchat__bubble:not(.webchat__bubble--from-user) .webchat__bubble__content {
+  border-left: 3px solid var(--aw-agent) !important;
+}
 
 /* ---------- tool bars beside tall messages (owner screenshots 2026-11-28 06:10-06:17 IST, 1080p / 2K / tab) ----------
  * The bubble is a flex row, so the bar next to it was stretched to the message height: prompt Copy / Reuse became

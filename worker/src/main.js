@@ -105,6 +105,8 @@ export function agentRegistry(env) {
       plans: v.plans === true,
       // TODO #62: identity header on the first message of each chat with this agent (config "identityHeader": true)
       ...(v.identityHeader === true ? { identityHeader: true } : {}),
+      // TODO #56c: the agent's colour (config repo "color": "#rrggbb"); used by the page for group columns and accents
+      ...(typeof v.color === "string" && /^#[0-9a-fA-F]{6}$/.test(v.color.trim()) ? { color: v.color.trim().toLowerCase() } : {}),
     };
     if (id === defId) out.unshift(a);
     else out.push(a);
@@ -249,6 +251,7 @@ export const publicAgent = (a) => {
   if (a.routes && a.routes.length) p.routes = a.routes.slice(); // only agents that have routes (TODO #37b)
   if (a.starters && a.starters.length) p.starters = a.starters.slice(); // TODO #45
   if (a.plans) p.plans = true; // TODO #46
+  if (a.color) p.color = a.color; // TODO #56c
   return p;
 };
 
@@ -523,7 +526,7 @@ export default {
     if ((url.pathname === "/token" || url.pathname === "/resume") && res.ok) {
       const j = await res.json().catch(() => null);
       if (!j) return res;
-      j.agent = { id: a.id, name: a.name, initials: a.initials };
+      j.agent = { id: a.id, name: a.name, initials: a.initials, ...(a.color ? { color: a.color } : {}) }; // + #56c colour
       j.role = personRole(env, code, person, cf.cfg); // TODO #7 (advisory, see personRole)
       const h = personHeader(cf.cfg, person); // TODO #51: web/header.js puts it on top of the first / every N-th message
       // TODO #62: identity block for agents with "identityHeader": true - written and signed here; header.js puts it on

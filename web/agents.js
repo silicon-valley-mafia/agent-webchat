@@ -102,6 +102,10 @@
     doc.title = title;
     cfg.title = title;
     cfg.botAvatarInitials = a.initials || defaults.initials;
+    // TODO #56c: the open chat's agent colour (config repo) as an accent: title underline, picker border, reply stripe
+    var de = doc.documentElement, col = cfg.agentColors !== false && /^#[0-9a-fA-F]{6}$/.test(a.color || "") ? a.color : "";
+    if (col) { de.style.setProperty("--aw-agent", col); de.classList.add("aw-agentcolor"); }
+    else { de.style.removeProperty("--aw-agent"); de.classList.remove("aw-agentcolor"); }
     paintPicker();
   }
 

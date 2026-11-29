@@ -1,0 +1,33 @@
+name: "patch76 (one-shot, TODO #5 + #38)"
+
+on:
+  push:
+    branches: ["feat/5-38-attachments-pin"]
+    paths: [".github/p76/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: "Apply exact replacements"
+        run: node .github/p76/apply.mjs
+      - name: "Syntax check"
+        run: for f in worker/src/*.js web/*.js; do node --check "$f"; done
+      - name: "Run the CI test list"
+        working-directory: worker
+        run: node --test test/token.test.js test/log.test.js test/features.test.js test/artifact.test.js test/files.test.js test/ui.test.js test/pages.test.js test/voice.test.js test/agents.test.js test/turns.test.js test/stop.test.js test/group.test.js test/agentlogs.test.js test/rail.test.js test/replies.test.js test/owners.test.js test/role.test.js test/preflight.test.js test/repofile.test.js test/route.test.js test/agentuploads.test.js test/config.test.js test/copyprompt.test.js test/config53.test.js test/save.test.js test/attach5.test.js test/pin.test.js
+      - name: "Commit the patched files"
+        run: |
+          rm -rf .github/p76
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat(#5 #38): apply patch76 to artifacts.js, wrangler.toml, artifact.test.js, index.html, config.js"
+          git push

@@ -14,6 +14,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read # the wait step below lists this run's artifacts
 
 concurrency:
   group: pages
@@ -24,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -46,5 +47,27 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
+
+      # 2026-11-29: deploy-pages lists the run's artifacts ONCE; since ~2026-11-25 that list can lag the upload by
+      # seconds, so it fails with 'No artifacts named "github-pages"' although the upload succeeded (runs 43-45).
+      # Wait until the artifact is listed (max 150 s), then deploy; if the deploy still fails, wait and try once more.
+      - name: Wait until the artifact is listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 0 30); do
+            n=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages")] | length' 2>/dev/null || echo 0)
+            if [ "${n:-0}" -ge 1 ]; then echo "github-pages listed after $((i * 5)) s"; exit 0; fi
+            sleep 5
+          done
+          echo "::warning::github-pages artifact not listed after 150 s - deploying anyway"
+
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Pause before the second attempt
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

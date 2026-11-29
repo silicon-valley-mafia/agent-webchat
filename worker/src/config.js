@@ -147,6 +147,10 @@ export function normalizeConfig(raw) {
     // TODO #53: the person's access code as HMAC-SHA-256(OWNER_PEPPER, code), lower-case hex - never the code itself
     if (typeof v.codeHash === "string" && HASH_RE.test(v.codeHash.trim().toLowerCase())) e.codeHash = v.codeHash.trim().toLowerCase();
     if (typeof v.name === "string" && v.name.trim()) e.name = v.name.trim().slice(0, 60);
+    // TODO #7: per-person upload rules - "uploads": false = originals are never saved to GitHub for this person;
+    // "uploadMaxMB": N = files over N MB are not saved (1-100000). Admin codes ignore both.
+    if (typeof v.uploads === "boolean") e.uploads = v.uploads;
+    if (Number.isInteger(v.uploadMaxMB) && v.uploadMaxMB >= 1 && v.uploadMaxMB <= 100000) e.uploadMaxMB = v.uploadMaxMB;
     out.people[slug] = e;
   }
   const agents = normAgents(raw && raw.agents);

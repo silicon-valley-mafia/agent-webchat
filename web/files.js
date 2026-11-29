@@ -254,7 +254,7 @@
       method: "POST",
       headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" },
       body: JSON.stringify({ op: "begin", conversationId: ctx.conversationId, name: file.name || "file", size: file.size, type: file.type })
-    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || "HTTP " + r.status); e.code = j.error; e.maxMB = j.maxMB; throw e; } return j.enabled ? j : null; }); });
+    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.message || j.error || "HTTP " + r.status); /* #7: Worker's own text */ e.code = j.error; e.maxMB = j.maxMB; throw e; } return j.enabled ? j : null; }); });
   }
 
   /**

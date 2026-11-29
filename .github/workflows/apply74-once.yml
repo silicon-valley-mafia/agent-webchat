@@ -1,0 +1,44 @@
+name: "apply74-once (temporary)"
+# One-shot on branch fix/74-prompt-lines: applies patches/apply74.py, runs the full worker.yml test list and commits
+# the result. If anything fails, it commits ci74.log instead (so the result can be read without Actions access).
+# This file is deleted by the maintainer before the PR is merged.
+on:
+  push:
+    branches: [fix/74-prompt-lines]
+    paths: ["patches/apply74.py"]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: "Apply, test, commit"
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          ok=1
+          python3 patches/apply74.py > ci74.log 2>&1 || ok=0
+          if [ "$ok" = 1 ]; then
+            node --check web/gfm.js >> ci74.log 2>&1 || ok=0
+          fi
+          if [ "$ok" = 1 ]; then
+            ( cd worker && node --test test/token.test.js test/log.test.js test/features.test.js test/artifact.test.js test/files.test.js test/ui.test.js test/pages.test.js test/voice.test.js test/agents.test.js test/turns.test.js test/stop.test.js test/group.test.js test/agentlogs.test.js test/rail.test.js test/replies.test.js test/owners.test.js test/role.test.js test/preflight.test.js test/repofile.test.js test/route.test.js test/agentuploads.test.js test/config.test.js test/copyprompt.test.js test/config53.test.js test/save.test.js test/attach5.test.js test/pin.test.js test/gfm.test.js ) > test.out 2>&1 || ok=0
+            tail -n 60 test.out >> ci74.log
+            grep -E "^# (pass|fail)|^ℹ (pass|fail)|#74" test.out >> ci74.log || true
+          fi
+          rm -f test.out
+          if [ "$ok" = 1 ]; then
+            git rm -r -q patches
+            rm -f ci74.log
+            git add web/gfm.js worker/test/pin.test.js
+            git commit -q -m "#74: multi-line prompt shown once (hide every Web Chat line element, not only the first)"
+          else
+            git checkout -- web worker 2>/dev/null || true
+            git add ci74.log
+            git commit -q -m "apply74: FAILED, see ci74.log"
+          fi
+          git push origin HEAD:fix/74-prompt-lines

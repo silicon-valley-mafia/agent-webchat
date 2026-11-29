@@ -88,7 +88,7 @@ test("#24 retry save: files.js sends the attempt; the Worker writes MANIFEST.ret
     fetch: async (url, init) => { sent.push({ url, body: init.body instanceof Blob ? await init.body.text() : init.body }); return Response.json({ ok: true, exists: true }); },
     crypto: globalThis.crypto,
   };
-  const ctx = vm.createContext({ window, JSON, Promise, String, Object, Array, Math, Blob, Uint8Array, Uint32Array, Response, setTimeout, TextEncoder, FileReader: undefined, btoa, store });
+  const ctx = vm.createContext({ window, fetch: window.fetch, JSON, Promise, String, Object, Array, Math, Blob, Uint8Array, Uint32Array, Response, setTimeout, TextEncoder, FileReader: undefined, btoa, store });
   vm.runInContext(web("files.js"), ctx, { filename: "files.js" });
   const f = new File([new Uint8Array(10)], "a.bin");
   const res = await window.AgentFiles.uploadArtifact({ base: "https://w", code: "c", conversationId: "Conv-1" }, f, { uploadId: "20261129-071200-ab12", parts: 1, partBytes: 100, attempt: 2 }, () => {});

@@ -13,7 +13,7 @@ LOG_TZ_OFFSET_MIN = "330"        # transcripts use IST (UTC+05:30)
 OWNER_NAME = "Deepesh"           # name recorded for ACCESS_CODE (admin)
 ARTIFACT_REPO = "silicon-valley-mafia/agent-webchat-artifcats-1"   # every attached file is committed here
 ARTIFACT_PART_BYTES = "73400320" # 70 MiB per committed part (Cloudflare 100 MB body cap after base64)
-ARTIFACT_MAX_BYTES = "1073741824" # 1 GiB largest single attachment
+ARTIFACT_MAX_BYTES = "0"         # 0 = no size cap (TODO #5, was 1 GiB); a positive number = largest attachment in bytes
 # The agent behind DIRECTLINE_SECRET (TODO #20). More agents: AGENTS secret, see docs/AGENTS.md.
 DEFAULT_AGENT_ID = "github"
 DEFAULT_AGENT_NAME = "GitHub Agent"

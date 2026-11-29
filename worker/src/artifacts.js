@@ -3,6 +3,7 @@
  * Split out of index.js; shares its helpers (imported below, used only at call time).
  */
 import { json, createOnly, contentsUrl, ghHeaders, localParts, CONV_RE, agentNum } from "./index.js";
+import { pickArtifactRepo, resolvePoolRepo } from "./pool.js"; // TODO #70 (artifacts repo pool)
 
 // ---------- attached files -> artifact repo ----------
 // The browser base64-encodes each part and sends the complete GitHub "create file" JSON body.
@@ -134,10 +135,13 @@ export async function handleArtifact(env, origin, person, body) {
 
   if (body.op === "begin") {
     if (size > maxArtifactBytes(env) || n > MAX_PARTS) return json({ error: "too_large", max: Number.isFinite(maxArtifactBytes(env)) ? maxArtifactBytes(env) : null, maxParts: MAX_PARTS }, 413, origin);
+    // TODO #70: with a pool, the first repo that still has room for this whole file (step D: refuse when none)
+    const pick = await pickArtifactRepo(env, size);
+    if (pick.error) return json({ error: pick.error, maxMB: pick.maxMB, pool: pick.pool }, 413, origin);
     const uploadId = newUploadId(env);
     const folder = artifactFolder(person, id, uploadId, agentNum(env));
     const names = Array.from({ length: n }, (_, i) => partName(name, i + 1, n));
-    return json({ enabled: true, repo: artifactRepo(env), uploadId, folder, partBytes: pb, parts: n, names, maxBody: MAX_BODY }, 200, origin);
+    return json({ enabled: true, repo: pick.repo, uploadId, folder, partBytes: pb, parts: n, names, maxBody: MAX_BODY }, 200, origin);
   }
 
   if (body.op === "manifest") {
@@ -159,14 +163,16 @@ export async function handleArtifact(env, origin, person, body) {
       sha256: HEX64.test(body.sha256) ? body.sha256 : "",
       parts: clean,
     });
-    const target = { repo: artifactRepo(env), token: artifactToken(env) };
+    const repo = resolvePoolRepo(env, typeof body.repo === "string" ? body.repo : ""); // TODO #70: the repo begin chose
+    if (!repo) return json({ error: "bad_repo" }, 400, origin);
+    const target = { repo, token: artifactToken(env) };
     // TODO #24: a "Retry save" re-sends the parts (an existing part = saved) and writes MANIFEST.retry<N>.md, because
     // MANIFEST.md is create-only and already lists the parts that failed the first time.
     const attempt = Number.isInteger(body.attempt) && body.attempt > 0 && body.attempt < 100 ? body.attempt : 0;
     const mname = attempt ? "MANIFEST.retry" + attempt + ".md" : "MANIFEST.md";
     const r = await createOnly(env, folder + "/" + mname, text, "webchat upload (" + person.slug + "): " + name + " manifest" + (attempt ? " (retry " + attempt + ")" : ""), { left: 3 }, target);
     if (r.error) return json({ error: r.error }, 502, origin);
-    return json({ ok: true, path: folder + "/" + mname, repo: artifactRepo(env) }, 200, origin);
+    return json({ ok: true, path: folder + "/" + mname, repo }, 200, origin);
   }
   return json({ error: "bad_op" }, 400, origin);
 }
@@ -188,6 +194,8 @@ export async function handleArtifactPut(request, env, origin, person, url) {
   if (len > MAX_BODY) return json({ error: "too_large", max: MAX_BODY }, 413, origin);
   if (!request.body) return json({ error: "empty_body" }, 400, origin);
 
+  const repo = resolvePoolRepo(env, q.get("repo") || ""); // TODO #70: only repos of the pool
+  if (!repo) return json({ error: "bad_repo" }, 400, origin);
   const path = artifactFolder(person, id, uploadId, agentNum(env)) + "/" + partName(safeFileName(q.get("name")), i, n);
   let body = request.body;
   if (typeof FixedLengthStream === "function") {
@@ -198,7 +206,7 @@ export async function handleArtifactPut(request, env, origin, person, url) {
   }
   let r;
   try {
-    r = await fetch(contentsUrl(env, path, artifactRepo(env)), {
+    r = await fetch(contentsUrl(env, path, repo), {
       method: "PUT",
       headers: { ...ghHeaders(env, null, artifactToken(env)), "Content-Length": String(len) },
       body,
@@ -207,13 +215,13 @@ export async function handleArtifactPut(request, env, origin, person, url) {
   } catch (e) {
     return json({ error: "github_unreachable", retry: true }, 502, origin);
   }
-  if (r.ok) return json({ ok: true, created: true, path, repo: artifactRepo(env) }, 200, origin);
+  if (r.ok) return json({ ok: true, created: true, path, repo }, 200, origin);
   let msg = "";
   try {
     msg = String(((await r.json()) || {}).message || "");
   } catch (e) {}
   // create-only: no sha is ever sent, so an existing path comes back as 422 "sha wasn't supplied"
-  if (r.status === 422 && /sha/i.test(msg)) return json({ ok: true, exists: true, path, repo: artifactRepo(env) }, 200, origin);
+  if (r.status === 422 && /sha/i.test(msg)) return json({ ok: true, exists: true, path, repo }, 200, origin);
   if (r.status === 409 || r.status >= 500) return json({ error: "github_write_" + r.status, retry: true }, 503, origin);
   return json({ error: "github_write_" + r.status, detail: msg.slice(0, 200) }, 502, origin);
 }

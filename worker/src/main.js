@@ -35,6 +35,7 @@ import { saveEnabled, saveExport } from "./save.js";
 import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
 import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
+import { poolOn, poolStatus } from "./pool.js"; // TODO #70 (artifacts repo pool)
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -181,6 +182,9 @@ export async function configEnv(env, cfg, code) {
   }
   if (d.repos && d.repos.logs) out.LOG_REPO = d.repos.logs;
   if (d.repos && d.repos.artifacts) out.ARTIFACT_REPO = d.repos.artifacts;
+  if (d.repos && d.repos.artifactsPool) out.ARTIFACT_POOL = d.repos.artifactsPool.join(","); // TODO #70
+  if (d.repos && d.repos.artifactsMaxMB) out.ARTIFACT_POOL_MAX_MB = String(d.repos.artifactsMaxMB);
+  if (d.repos && d.repos.artifactsWarnMB) out.ARTIFACT_POOL_WARN_MB = String(d.repos.artifactsWarnMB);
   if (d.repos && d.repos.oldLogs) out.LOG_REPOS_OLD = d.repos.oldLogs.join(","); // #52 part 2: read only
   const hashed = Object.entries(d.people).filter(([, e]) => e.codeHash);
   if (code && hashed.length && env.OWNER_PEPPER && !(await identify(env, code))) {
@@ -488,7 +492,11 @@ export default {
       j.agents = registry.length;
       // TODO #52 / #53: is the config repo in use, and is it readable? (no names, no contents)
       j.config = !cfg0 || cfg0.off ? "off" : cfg0.error ? "error" : cfg0.stale ? "stale" : "on";
-      if (url.searchParams.get("repos") === "1") j.repos = await repoCheck(env); // TODO #52 part 2
+      if (url.searchParams.get("repos") === "1") {
+        j.repos = await repoCheck(env); // TODO #52 part 2
+        // TODO #70: each pool repo in order: readable + size in MB (no names)
+        if (poolOn(env)) j.repos = { ...j.repos, artifactsPool: (await poolStatus(env)).pool.map((p) => ({ readable: p.mb !== null, mb: p.mb })) };
+      }
       return new Response(JSON.stringify(j), { status: res.status, headers: res.headers });
     }
     if (ART_ROUTES.has(url.pathname)) return artifactRoute(request, env, env0, ctx, registry);
@@ -526,6 +534,8 @@ export default {
       if (h || idb) j.header = idb ? { ...(h || { text: "", every: 0 }), first: idb } : h;
       // TODO #52: where this chat is logged / uploads go (config "repos" or wrangler.toml), for the page's links
       j.repos = { logs: env.LOG_REPO || "", artifacts: env.ARTIFACT_REPO || "" };
+      // TODO #70 step A: pool sizes for owner / admin codes only (web/storage.js warns when every repo is nearly full)
+      if (person.admin && poolOn(env)) j.storage = await poolStatus(env);
       return json(j, res.status, origin);
     }
     return res;

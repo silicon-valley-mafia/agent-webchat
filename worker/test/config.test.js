@@ -6,6 +6,7 @@ import vm from "node:vm";
 import worker, { personRules, personRole } from "../src/main.js";
 import { _resetRateLimiter } from "../src/index.js";
 import { loadConfig, normalizeConfig, normHeader, configEntry, personHeader, _resetConfigCache } from "../src/config.js";
+import "./identity.test.js"; // TODO #62 tests ride along (CI test list unchanged)
 
 const ORIGIN = "https://silicon-valley-mafia.github.io";
 const CONFIG = {

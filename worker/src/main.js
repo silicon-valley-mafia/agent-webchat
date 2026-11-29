@@ -32,6 +32,7 @@ import worker, { identify, rateLimited, json, people, slugify, oldLogRepos, crea
 import { fileRequest } from "./repofile.js";
 import { loadConfig, configEntry, personHeader, SECRET_NAME_RE } from "./config.js";
 import { saveEnabled, saveExport } from "./save.js";
+import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -99,6 +100,8 @@ export function agentRegistry(env) {
       // TODO #45 / #46: starter prompt chips on an empty chat; plan board in this agent's chats
       starters: Array.isArray(v.starters) ? v.starters.filter((x) => typeof x === "string" && x.trim() && x.length <= 300).map((x) => x.trim()).slice(0, 6) : [],
       plans: v.plans === true,
+      // TODO #62: identity header on the first message of each chat with this agent (config "identityHeader": true)
+      ...(v.identityHeader === true ? { identityHeader: true } : {}),
     };
     if (id === defId) out.unshift(a);
     else out.push(a);
@@ -262,7 +265,7 @@ function withAgentHeader(res) {
 }
 
 /** Paths handled here, not by index.js (they need their own CORS preflight). */
-export const OWN_ROUTES = new Set(["/agents", "/file", "/save"]);
+export const OWN_ROUTES = new Set(["/agents", "/file", "/save", "/verify"]);
 
 function preflight(request, env) {
   const origin = originOf(request, env);
@@ -474,6 +477,7 @@ export default {
     if (url.pathname === "/agents") return handleAgents(request, env, registry);
     if (url.pathname === "/file") return handleFile(request, env, ctx);
     if (url.pathname === "/save") return handleSave(request, env, ctx, registry); // TODO #57
+    if (url.pathname === "/verify") return handleVerify(request, env, originOf(request, env)); // TODO #62 (admin codes only)
     if (url.pathname === "/health") {
       const res = await worker.fetch(request, env0, ctx);
       const j = await res.json().catch(() => ({}));
@@ -510,7 +514,12 @@ export default {
       j.agent = { id: a.id, name: a.name, initials: a.initials };
       j.role = personRole(env, code, person, cf.cfg); // TODO #7 (advisory, see personRole)
       const h = personHeader(cf.cfg, person); // TODO #51: web/header.js puts it on top of the first / every N-th message
-      if (h) j.header = h;
+      // TODO #62: identity block for agents with "identityHeader": true - written and signed here; header.js puts it on
+      // the first message only (header.first), above the person's own text
+      const idb = a.identityHeader
+        ? await identityFor(env, { person, role: j.role, agent: a, conversationId: j.conversationId || "", via: url.pathname === "/resume" ? "resume" : "new chat" })
+        : "";
+      if (h || idb) j.header = idb ? { ...(h || { text: "", every: 0 }), first: idb } : h;
       // TODO #52: where this chat is logged / uploads go (config "repos" or wrangler.toml), for the page's links
       j.repos = { logs: env.LOG_REPO || "", artifacts: env.ARTIFACT_REPO || "" };
       return json(j, res.status, origin);

@@ -56,28 +56,60 @@ test("#62 verify.js: keeps the raw block from the activity, posts it to /verify,
   assert.equal(V.allowed(), false);
 });
 
-test("#3 thinking.js: informative text grows per stream, folds on the reply, clears on the next prompt", () => {
-  const p = load("thinking.js");
+test("#3 thinking.js: kept per chat (never cleared), one entry per reply, logged once per reply", async () => {
+  const p = load("thinking.js", { answer: { logged: true, path: "logs/3/2026-11-29/0750-deepesh--C-1/thinking/075012-ab12.md" } });
   const T = p.window.AgentThinking;
+  const conv = { id: "C-1" };
   assert.match(T.report(), /nothing informative seen yet$/);
-  p.feed({ type: "typing", channelData: { streamType: "informative" } }); // no text
-  assert.equal(T.stats().informative, 1);
+  p.feed({ type: "typing", channelData: { streamType: "informative" }, conversation: conv }); // no text
   assert.equal(T.stats().withText, 0);
   assert.match(T.report(), /arrive WITHOUT text$/);
-  assert.equal(T.take({ type: "typing", text: "Let me look", channelData: { streamType: "informative", streamId: "s1" } }), "think");
-  assert.equal(T.take({ type: "typing", text: "Let me look at the repo", channelData: { streamType: "informative", streamId: "s1" } }), "think");
-  assert.equal(T.current().text, "Let me look at the repo", "a growing stream keeps the newest full text");
-  assert.equal(T.take({ type: "typing", text: "Searching docs", channelData: { streamType: "informative", streamId: "s2" } }), "think");
-  assert.equal(T.take({ type: "typing", text: "Found 3 files", channelData: { streamType: "informative", streamId: "s2" } }), "think");
-  assert.equal(T.current().text, "Searching docs\n\nFound 3 files", "separate notes are joined");
-  assert.equal(T.take({ type: "message", text: "Here is the answer", inputHint: "acceptingInput" }), "final");
-  assert.equal(T.take({ type: "message", text: "next q", from: { role: "user" } }), "user");
-  assert.equal(T.current(), null);
-  const s = plain(T.stats());
-  assert.deepEqual(s, { informative: 5, streaming: 0, withText: 4, replies: 1, streams: 2, longestText: 29 });
-  assert.match(T.report(), /withText=4 streams=2 .*reasoning text DOES reach the page$/);
-  assert.equal(T.take({ type: "typing", text: "x".repeat(25000), channelData: { streamType: "informative", streamId: "big" } }), "think");
-  assert.equal(T.current().text.length, 20000, "capped");
+  const think = (text, sid) => T.take({ type: "typing", text, channelData: { streamType: "informative", streamId: sid }, conversation: conv });
+  assert.equal(think("Let me look", "s1"), "think");
+  assert.equal(think("Let me look at the repo", "s1"), "think");
+  assert.equal(think("Searching docs", "s2"), "think");
+  assert.equal(think("Found 3 files", "s2"), "think");
+  assert.equal(T.current("C-1").text, "Let me look at the repo\n\nSearching docs\n\nFound 3 files", "growing stream replaced, notes joined, streams in order");
+  assert.equal(T.take({ type: "message", text: "working on it", inputHint: "ignoringInput", conversation: conv }), "", "a progress note doesn't end the entry");
+  assert.equal(T.take({ type: "message", text: "Here is the answer", inputHint: "acceptingInput", conversation: conv }), "final");
+  assert.equal(T.current("C-1"), null);
+  await new Promise((r) => setTimeout(r, 0));
+  const posts = p.calls.filter((c) => c.url === "https://w.example/thinking");
+  assert.equal(posts.length, 1, "one log call per reply");
+  const body = JSON.parse(posts[0].init.body);
+  assert.equal(body.conversationId, "C-1");
+  assert.equal(body.text, "Let me look at the repo\n\nSearching docs\n\nFound 3 files");
+  assert.deepEqual([body.updates, body.streams, body.complete], [4, 2, true]);
+  assert.equal(posts[0].init.headers["X-Access-Code"], "adm1n");
+  let list = plain(T.entries("C-1"));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].logged, "logs/3/2026-11-29/0750-deepesh--C-1/thinking/075012-ab12.md");
+  // the next prompt does NOT clear anything; a reply cut short by the next prompt is kept and logged as incomplete
+  assert.equal(T.take({ type: "message", text: "next q", from: { role: "user" }, conversation: conv }), "user");
+  assert.equal(T.entries("C-1").length, 1, "still there after the next prompt");
+  think("Second thoughts", "s3");
+  T.take({ type: "message", text: "another q", from: { role: "user" }, conversation: conv });
+  await new Promise((r) => setTimeout(r, 0));
+  list = plain(T.entries("C-1"));
+  assert.equal(list.length, 2);
+  assert.equal(list[1].complete, false);
+  const posts2 = p.calls.filter((c) => c.url === "https://w.example/thinking");
+  assert.equal(posts2.length, 2);
+  assert.equal(JSON.parse(posts2[1].init.body).complete, false);
+  assert.deepEqual(plain(T.stats()), { informative: 6, streaming: 0, withText: 5, replies: 1, streams: 3, longestText: 54 });
+  assert.match(T.report(), /withText=5 streams=3 .*reasoning text DOES reach the page$/);
+  think("x".repeat(25000), "big");
+  assert.equal(T.current("C-1").text.length, 20000, "capped");
+});
+
+test("#3 thinking.js: thinkingLog false keeps the entries but sends nothing", async () => {
+  const p = load("thinking.js", { window: { AGENT_WEBCHAT_CONFIG: { tokenEndpoint: "https://w.example/token", thinkingLog: false } } });
+  const T = p.window.AgentThinking;
+  T.take({ type: "typing", text: "hmm", channelData: { streamType: "informative", streamId: "a" }, conversation: { id: "C-2" } });
+  T.take({ type: "message", text: "done", conversation: { id: "C-2" } });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(p.calls.length, 0);
+  assert.equal(T.entries("C-2").length, 1);
 });
 
 test("#24 retry save: files.js sends the attempt; the Worker writes MANIFEST.retry<N>.md", async () => {

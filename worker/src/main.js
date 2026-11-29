@@ -425,6 +425,27 @@ async function handleSave(request, env, ctx, registry) {
  */
 const ART_ROUTES = new Set(["/artifact", "/artifact/put"]);
 
+/** TODO #7 (pure): the moment a config "expires" day ends (23:59:59.999 IST), as ms; NaN when there is none. */
+export function expiryEnd(expires) {
+  return typeof expires === "string" ? Date.parse(expires + "T23:59:59.999+05:30") : NaN;
+}
+/**
+ * TODO #7: per-person gate run before every route. entry = the person's config entry. -> {status, body} or null.
+ *   expired code -> 403 code_expired; over the person's own ratePerMin -> 429 rate_limited. Admin codes: never.
+ * limited(key, n) is the rate limiter (index.js rateLimited); it is only called when ratePerMin is set.
+ */
+export function personGate(entry, person, now, limited) {
+  if (!entry || !person || person.admin) return null;
+  const end = expiryEnd(entry.expires);
+  if (Number.isFinite(end) && now > end) {
+    return { status: 403, body: { error: "code_expired", expires: entry.expires, message: "This access code expired on " + entry.expires + ". Ask the owner for a new one." } };
+  }
+  if (entry.ratePerMin && limited("person:" + person.slug, entry.ratePerMin)) {
+    return { status: 429, body: { error: "rate_limited", limit: entry.ratePerMin, message: "Too many requests - your limit is " + entry.ratePerMin + " per minute." } };
+  }
+  return null;
+}
+
 /**
  * TODO #7: per-person upload rules (who may save attachment originals to the artifacts repos, and how big).
  *   config people.<slug>.uploads: false -> refused (403 uploads_off); role "readOnly" -> refused (403 read_only, like
@@ -521,6 +542,13 @@ export default {
     const env = cfg0 ? await configEnv(rawEnv, cfg0, request.headers.get("X-Access-Code") || "") : rawEnv;
     const registry = agentRegistry(env);
     const env0 = baseEnv(env, registry);
+    // TODO #7: code expiry + per-person rate limit (config people.<slug>.expires / ratePerMin), for every route
+    if (request.method !== "OPTIONS" && url.pathname !== "/health" && cfg0 && cfg0.data) {
+      const code1 = request.headers.get("X-Access-Code") || "";
+      const p1 = code1 ? await identify(env, code1) : null;
+      const gate = p1 ? personGate(configEntry(cfg0, p1), p1, Date.now(), rateLimited) : null;
+      if (gate) return json(gate.body, gate.status, originOf(request, env) || null);
+    }
 
     // Routes main.js answers itself: index.js doesn't know them and would answer their CORS preflight with 404, which
     // made browsers block POST /agents (it sends X-Access-Code) - the picker never appeared. Fixed 2026-11-27.
@@ -573,6 +601,8 @@ export default {
       j.role = personRole(env, code, person, cf.cfg); // TODO #7 (advisory, see personRole)
       const up = uploadRules(env, code, person, cf.cfg); // TODO #7: may this person save attachments to GitHub?
       j.uploads = { on: up.on, ...(up.maxMB ? { maxMB: up.maxMB } : {}) };
+      const ce = configEntry(cf.cfg, person); // TODO #7: the page can say when the code runs out
+      if (!person.admin && ce && ce.expires) j.expires = ce.expires;
       const h = personHeader(cf.cfg, person); // TODO #51: web/header.js puts it on top of the first / every N-th message
       // TODO #62: identity block for agents with "identityHeader": true - written and signed here; header.js puts it on
       // the first message only (header.first), above the person's own text

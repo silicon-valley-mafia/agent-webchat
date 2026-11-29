@@ -151,6 +151,10 @@ export function normalizeConfig(raw) {
     // "uploadMaxMB": N = files over N MB are not saved (1-100000). Admin codes ignore both.
     if (typeof v.uploads === "boolean") e.uploads = v.uploads;
     if (Number.isInteger(v.uploadMaxMB) && v.uploadMaxMB >= 1 && v.uploadMaxMB <= 100000) e.uploadMaxMB = v.uploadMaxMB;
+    // TODO #7: "expires": "YYYY-MM-DD" = the code stops working after that day (IST); "ratePerMin": N = this person's
+    // own request limit per minute (1-1000), on top of the per-IP limits. Admin codes ignore both.
+    if (typeof v.expires === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.expires.trim()) && Number.isFinite(Date.parse(v.expires.trim() + "T00:00:00Z"))) e.expires = v.expires.trim();
+    if (Number.isInteger(v.ratePerMin) && v.ratePerMin >= 1 && v.ratePerMin <= 1000) e.ratePerMin = v.ratePerMin;
     out.people[slug] = e;
   }
   const agents = normAgents(raw && raw.agents);

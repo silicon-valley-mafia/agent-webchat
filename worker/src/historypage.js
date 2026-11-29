@@ -124,7 +124,8 @@ export async function pagedHistory(env, person, body) {
         const o = res.repo && res.repo["f" + i];
         for (const s of sessionsIn(f, o && o.entries)) {
           const p = parseSession(s.path);
-          if (!person.admin && p.person !== person.slug) continue;
+          // #33 step 3: {mine: true} = only your own chats, also for admins ("other devices" list)
+          if ((!person.admin || (body && body.mine === true)) && p.person !== person.slug) continue;
           let it = sessions.get(s.path);
           if (!it) {
             it = { path: s.path, date: p.date, time: p.hm.slice(0, 2) + ":" + p.hm.slice(2), person: p.person, messages: 0 };

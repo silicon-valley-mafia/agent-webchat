@@ -34,6 +34,7 @@ import { loadConfig, configEntry, personHeader, SECRET_NAME_RE } from "./config.
 import { saveEnabled, saveExport } from "./save.js";
 import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
+import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -266,7 +267,7 @@ function withAgentHeader(res) {
 }
 
 /** Paths handled here, not by index.js (they need their own CORS preflight). */
-export const OWN_ROUTES = new Set(["/agents", "/file", "/save", "/verify", "/feedback"]);
+export const OWN_ROUTES = new Set(["/agents", "/file", "/save", "/verify", "/feedback", "/thinking"]);
 
 function preflight(request, env) {
   const origin = originOf(request, env);
@@ -480,6 +481,7 @@ export default {
     if (url.pathname === "/save") return handleSave(request, env, ctx, registry); // TODO #57
     if (url.pathname === "/verify") return handleVerify(request, env, originOf(request, env)); // TODO #62 (admin codes only)
     if (url.pathname === "/feedback") return handleFeedback(request, env, originOf(request, env)); // TODO #69 (one file per feedback)
+    if (url.pathname === "/thinking") return handleThinking(request, env, ctx, registry); // TODO #3 (one file per reply)
     if (url.pathname === "/health") {
       const res = await worker.fetch(request, env0, ctx);
       const j = await res.json().catch(() => ({}));

@@ -997,13 +997,18 @@
   function showHistory() {
     var code = savedCode() || (current && current.code);
     openPanel("Conversation history");
-    return api("/history", code).then(function (j) {
-      el.panelBody.innerHTML = "";
-      var rb = recentBlock(code);
-      if (rb) el.panelBody.appendChild(rb);
-      if (j.reason === "logging_disabled") { el.panelBody.insertAdjacentHTML("beforeend", "<p class='muted'>" + esc(MESSAGES.logging_disabled) + "</p>"); return; }
-      if (!j.items.length) { el.panelBody.insertAdjacentHTML("beforeend", "<p class='muted'>No saved conversations yet.</p>"); return; }
-      var lastDate = null;
+    var lastDate = null; // TODO #29: the Worker sends a few days per page; "Load older" appends the next days
+    function page(before) {
+    return api("/history", code, before ? { before: before } : undefined).then(function (j) {
+      var older = el.panelBody.querySelector(".aw-older");
+      if (older) older.remove();
+      if (!before) {
+        el.panelBody.innerHTML = "";
+        var rb = recentBlock(code);
+        if (rb) el.panelBody.appendChild(rb);
+        if (j.reason === "logging_disabled") { el.panelBody.insertAdjacentHTML("beforeend", "<p class='muted'>" + esc(MESSAGES.logging_disabled) + "</p>"); return; }
+        if (!j.items.length && !j.next) { el.panelBody.insertAdjacentHTML("beforeend", "<p class='muted'>No saved conversations yet.</p>"); return; }
+      }
       j.items.forEach(function (item) {
         if (item.date !== lastDate) {
           lastDate = item.date;
@@ -1032,7 +1037,18 @@
         el.panelBody.appendChild(row);
       });
       if (j.truncated) el.panelBody.insertAdjacentHTML("beforeend", "<p class='muted'>Showing the newest 300.</p>");
-    }).catch(function (e) { el.panelBody.innerHTML = "<p class='error'>" + esc(e.message) + "</p>"; });
+      if (j.next) {
+        var label = "Load older (before " + j.next + ")";
+        var more = button(label, function () {
+          more.disabled = true;
+          more.textContent = "Loading…";
+          page(j.next).catch(function (e) { more.disabled = false; more.textContent = label; notice(e.message); });
+        }, "aw-older");
+        el.panelBody.appendChild(more);
+      }
+    });
+    }
+    return page("").catch(function (e) { el.panelBody.innerHTML = "<p class='error'>" + esc(e.message) + "</p>"; });
   }
 
   // ---------------- wiring ----------------

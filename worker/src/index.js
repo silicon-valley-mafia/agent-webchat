@@ -43,6 +43,7 @@
 import { handleArtifact, handleArtifactPut, artifactsEnabled } from "./artifacts.js";
 import { ownershipOn, ownerId, recordOwner, checkOwner, oldLogRepos } from "./owners.js";
 import { addThinking, thinkingFiles, thinkingInTranscript } from "./reasoning.js"; // TODO #3 part 3
+import { historyPaged, pagedHistory } from "./historypage.js"; // TODO #29 (paged History)
 export * from "./artifacts.js";
 export { ownershipOn, ownerId, ownerPath, recordOwner, readOwner, checkOwner, _resetOwnerCache, oldLogRepos } from "./owners.js";
 
@@ -594,8 +595,14 @@ async function handleExport(env, origin, person, body) {
   return json({ markdown: out, filename, folder, thinking }, 200, origin);
 }
 
-async function handleHistory(env, origin, person) {
+async function handleHistory(env, origin, person, body) {
   if (!env.LOG_REPO || !env.LOG_REPO_TOKEN) return json({ items: [], reason: "logging_disabled" }, 200, origin);
+  // TODO #29: a few days per page (src/historypage.js) instead of the recursive tree below, which GitHub truncates
+  // as the logs grow. HISTORY_PAGED = "on" in wrangler.toml; unset / "off" = this old read, unchanged.
+  if (historyPaged(env)) {
+    const r = await pagedHistory(env, person, body || {});
+    return r.error ? json({ error: r.error }, 502, origin) : json(r, 200, origin);
+  }
   // TODO #52 part 2: the current logs repo first, then each older one (LOG_REPOS_OLD, read only). A session folder
   // found in both (a chat continued after a switch) is listed once and each message file is counted once.
   const repos = [env.LOG_REPO].concat(oldLogRepos(env));
@@ -728,7 +735,7 @@ export default {
     }
 
     if (url.pathname === "/artifact/put") return handleArtifactPut(request, env, origin, person, url);
-    const body = url.pathname === "/token" || url.pathname === "/history" ? {} : await readJson(request);
+    const body = url.pathname === "/token" ? {} : await readJson(request); // /history: {before} (TODO #29)
     switch (url.pathname) {
       case "/artifact":
         return handleArtifact(env, origin, person, body);
@@ -741,7 +748,7 @@ export default {
       case "/export":
         return handleExport(env, origin, person, body);
       case "/history":
-        return handleHistory(env, origin, person);
+        return handleHistory(env, origin, person, body);
       default:
         return handleTranscript(env, origin, person, body);
     }

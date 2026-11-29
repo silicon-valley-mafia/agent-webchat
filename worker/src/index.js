@@ -19,6 +19,8 @@
  *                   <folder>/<filename> there and overwrites it on every later save.
  *   /history     -> {items:[{path,date,time,person,messages,agent?,repo?}]}  (admins see everyone, others only their own)
  *   /transcript  {path: session folder} -> {markdown}  (one GraphQL call reads every file in the folder)
+ *                   TODO #3 part 3 (src/reasoning.js): the folder's thinking/ files are put in as 💭 blocks; /export does
+ *                   the same when asked with {thinking: true} (⬇ Download, 💾 Save). Off: THINKING_IN_TRANSCRIPT = "off".
  *   TODO #52 part 2: /history, /transcript and the #49 owner check also read the older logs repos in
  *   LOG_REPOS_OLD (comma-separated; from the config repo "repos.oldLogs"); history items found only there get {repo}.
  *   /artifact    {op:"begin", conversationId, name, size} -> {uploadId, folder, partBytes, parts, names}
@@ -40,6 +42,7 @@
 
 import { handleArtifact, handleArtifactPut, artifactsEnabled } from "./artifacts.js";
 import { ownershipOn, ownerId, recordOwner, checkOwner, oldLogRepos } from "./owners.js";
+import { addThinking, thinkingFiles, thinkingInTranscript } from "./reasoning.js"; // TODO #3 part 3
 export * from "./artifacts.js";
 export { ownershipOn, ownerId, ownerPath, recordOwner, readOwner, checkOwner, _resetOwnerCache, oldLogRepos } from "./owners.js";
 
@@ -409,7 +412,7 @@ async function readSessionFolder(env, folder, repo) {
   const [owner, name] = String(repo || env.LOG_REPO).split("/");
   const query =
     "query($o:String!,$n:String!,$e:String!){repository(owner:$o,name:$n){object(expression:$e){" +
-    "... on Tree{entries{name type object{... on Blob{text}}}}}}}";
+    "... on Tree{entries{name type object{... on Blob{text} ... on Tree{entries{name type object{... on Blob{text}}}}}}}}}}"; // + thinking/ (TODO #3)
   const r = await fetch("https://api.github.com/graphql", {
     method: "POST",
     headers: ghHeaders(env),
@@ -426,7 +429,8 @@ async function readSessionFolder(env, folder, repo) {
     .filter((e) => e.type === "blob" && /^\d{4}-.*\.md$/.test(e.name))
     .map((e) => ({ name: e.name, text: (e.object && e.object.text) || "" }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { files };
+  const th = obj.entries.find((e) => e.type === "tree" && e.name === "thinking"); // TODO #3 part 3
+  return { files, thinking: thinkingFiles(th && th.object && th.object.entries) };
 }
 
 /** Join a session folder's files into one transcript (header, rule, messages in order). */
@@ -576,7 +580,18 @@ async function handleExport(env, origin, person, body) {
   const md = renderTranscript(c.id, c.acts, offset, person);
   const filename = logPath(c.id, c.acts, offset, person.slug, agentNum(env)).split("/").slice(1).join("_");
   const folder = sessionFolder(c.id, c.acts, offset, person.slug, agentNum(env));
-  return json({ markdown: md, filename, folder }, 200, origin);
+  // TODO #3 part 3: ⬇ Download / 💾 Save ask for this chat's 💭 reasoning files (its log folder's thinking/) as well;
+  // /thinking's own folder lookup doesn't (no extra read).
+  let out = md;
+  let thinking = 0;
+  if (body.thinking === true && thinkingInTranscript(env) && env.LOG_REPO && env.LOG_REPO_TOKEN) {
+    const res = await readSessionFolder(env, folder).catch(() => ({ error: "unreachable" }));
+    if (!res.error && res.thinking && res.thinking.length) {
+      out = addThinking(md, res.thinking);
+      thinking = res.thinking.length;
+    }
+  }
+  return json({ markdown: out, filename, folder, thinking }, 200, origin);
 }
 
 async function handleHistory(env, origin, person) {
@@ -645,16 +660,19 @@ async function handleTranscript(env, origin, person, body) {
   // switch). Files are joined by name; the current repo wins for a name found twice. An older repo that can't be
   // read is skipped; the current one must answer (as before).
   const byName = new Map();
+  const thinkByName = new Map(); // TODO #3 part 3
   const repos = [env.LOG_REPO].concat(oldLogRepos(env));
   for (let ri = 0; ri < repos.length; ri++) {
     const res = await readSessionFolder(env, body.path, repos[ri]);
     if (res.error && res.error !== "not_found" && ri === 0) return json({ error: res.error }, 502, origin);
     if (res.error) continue;
     for (const f of res.files) if (!byName.has(f.name)) byName.set(f.name, f);
+    for (const f of res.thinking || []) if (!thinkByName.has(f.name)) thinkByName.set(f.name, f);
   }
   if (!byName.size) return json({ error: "not_found" }, 404, origin);
   const files = [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return json({ markdown: joinSession(files), path: body.path, files: files.length }, 200, origin);
+  const think = thinkingInTranscript(env) ? [...thinkByName.values()] : [];
+  return json({ markdown: addThinking(joinSession(files), think), path: body.path, files: files.length, thinking: think.length }, 200, origin);
 }
 
 const ROUTES = {

@@ -7,6 +7,7 @@ import "./feedback.test.js"; // 2026-11-29 batch: #69 feedback (the CI list in w
 import "./web77.test.js"; // 2026-11-29 batch: #62 verify, #3 thinking, #24 retry save, page script tags
 import "./thinking.test.js"; // TODO #3: POST /thinking -> <session folder>/thinking/<HHMMSS>-<hex>.md
 import "./pool.test.js"; // TODO #70: artifacts repo pool, storage notice, step D refusals
+import "./reasoning.test.js"; // TODO #3 part 3: 💭 reasoning in History View / Download / Save
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

@@ -947,7 +947,7 @@
   }
   function downloadCurrent() {
     if (!current || !current.conversationId) return Promise.resolve();
-    return api("/export", current.code, { conversationId: current.conversationId })
+    return api("/export", current.code, { conversationId: current.conversationId, thinking: true })
       .then(function (j) { downloadText(j.markdown, j.filename || "conversation.md"); })
       .catch(function (e) { notice("Download failed: " + e.message); });
   }

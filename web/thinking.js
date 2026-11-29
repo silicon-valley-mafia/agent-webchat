@@ -1,22 +1,59 @@
-/* agent-webchat: TODO #3 - 💭 Show thinking (exploration build, 2026-11-29).
+/* agent-webchat: TODO #3 - 💭 Show thinking, kept and logged (owner 2026-11-29 07:48 IST: "i dont want it to disappear,
+ * hope it is also logged along").
  *
  * Copilot Studio sends an Anthropic model's reasoning as "typing" activities with channelData.streamType
  * "informative", a stable channelData.streamId and a growing text; the answer follows as a normal message. GPT-family
- * models send none (Microsoft CAT blog "Showing Agent Reasoning in Custom UIs", 2025-11-04). The open question is
- * whether Direct Line passes that text on to Web Chat, so this file MEASURES and SHOWS it:
- *   - every incoming informative / streaming activity is counted: AgentThinking.stats() (with / without text, streams,
- *     longest text, which agent sent it) and AgentThinking.report() (one line to paste back);
- *   - when reasoning text arrives, a "💭 Thinking" box above the send box shows the newest text, live; when the reply
- *     arrives it folds to "💭 Reasoning for the last reply" (click to open); your next message clears it.
- * Nothing is sent or logged anywhere (memory of this tab only, max 20000 characters per stream).
- * Nothing shows for agents that send no reasoning text. Off: showThinking: false (no box; counting continues).
+ * models send none (Microsoft CAT blog "Showing Agent Reasoning in Custom UIs", 2025-11-04).
+ *   - Each reply's reasoning becomes one ENTRY of its conversation (several streams of one reply are joined).
+ *   - The 💭 box above the send box lists every entry of the chat (newest first, the live one open). Nothing is
+ *     cleared: a new prompt starts a new entry. Entries are kept in this browser (localStorage "agentThinking",
+ *     the last 20 entries of the last 20 chats), so a reload or a resumed chat still shows them.
+ *   - When the reply arrives (or the next prompt is sent first), the entry is LOGGED: POST /thinking -> one file in
+ *     the chat's own log folder, logs/<N>/<day>/<HHMM>-<person>--<conversation>/thinking/<HHMMSS>-<hex>.md
+ *     (typing activities are not in the Direct Line transcript, so /log can't see them). One retry; the entry shows
+ *     "logged ✓" or "not logged". Off: thinkingLog: false (keeps the box), showThinking: false (no box).
+ * Console: AgentThinking.report() (does the reasoning text reach the page?), .stats(), .entries(conv).
  */
 (function (root) {
   "use strict";
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
-  var CAP = 20000, MAXS = 30;
-  var st = { informative: 0, withText: 0, streaming: 0, finals: 0, streams: {}, order: [], current: "", done: false };
+  var KEY = "agentThinking", CAP = 20000, PER_CONV = 20, CONVS = 20;
+  var base = cfg.tokenEndpoint && cfg.tokenEndpoint.indexOf("REPLACE_WITH") !== 0 ? cfg.tokenEndpoint.replace(/\/token\/?$/, "") : "";
+  var st = { informative: 0, withText: 0, streaming: 0, finals: 0, streams: 0, longest: 0, agents: {} };
+  var open = {};    // conv -> the live entry (not finished yet)
+  var shown = "";   // conversation shown in the box
   var api = {};
+
+  function ls(k, v) {
+    try {
+      var s = root.localStorage;
+      if (!s) return null;
+      if (v === undefined) return s.getItem(k);
+      s.setItem(k, v);
+    } catch (e) {}
+    return null;
+  }
+  function all() { try { var o = JSON.parse(ls(KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
+  function store(o) {
+    var keys = Object.keys(o);
+    while (keys.length > CONVS) delete o[keys.shift()];
+    var s = JSON.stringify(o);
+    while (s.length > 1500000 && Object.keys(o).length > 1) { delete o[Object.keys(o)[0]]; s = JSON.stringify(o); }
+    ls(KEY, s);
+  }
+  api.entries = function (conv) { var l = all()[conv || shown]; return Array.isArray(l) ? l : []; };
+  function save(conv, e) {
+    var o = all();
+    var l = Array.isArray(o[conv]) ? o[conv] : [];
+    var i = -1;
+    for (var k = 0; k < l.length; k++) if (l[k].id === e.id) i = k;
+    var rec = { id: e.id, at: e.at, end: e.end || "", text: e.text, updates: e.updates, streams: e.order.length, agent: e.agent, logged: e.logged || "", complete: e.complete !== false };
+    if (i >= 0) l[i] = rec; else l.push(rec);
+    while (l.length > PER_CONV) l.shift();
+    delete o[conv];
+    o[conv] = l; // most recent chat last
+    store(o);
+  }
 
   function info(a) {
     var T = root.AgentTurn;
@@ -25,88 +62,146 @@
     return { type: typeof c.streamType === "string" ? c.streamType : "", id: c.streamId ? String(c.streamId) : "" };
   }
   function fromUser(a) { return !!(a && a.from && a.from.role === "user"); }
-  function agentNow() { var A = root.AgentAgents; try { return (A && A.state().current) || ""; } catch (e) { return ""; } }
+  function convOf(a) { return (a && a.conversation && a.conversation.id) || "_"; }
+  function agentOf(conv) {
+    var map = {};
+    try { map = JSON.parse(ls("agentConvAgent") || "{}") || {}; } catch (e) {}
+    if (map[conv]) return map[conv];
+    var A = root.AgentAgents;
+    try { return (A && A.state().current) || ""; } catch (e) { return ""; }
+  }
+  function joined(e) { return e.order.map(function (k) { return e.parts[k]; }).join("\n\n"); }
 
-  /** Feed one incoming activity. Returns "think" | "final" | "user" | "" (what the box should do). */
+  /** Pure-ish: send one finished entry to the Worker. Resolves to the stored "logged" value. */
+  api.log = function (conv, e, attempt) {
+    if (cfg.thinkingLog === false || !base || conv === "_") return Promise.resolve("");
+    var code = ls("agentAccessCode") || "";
+    var h = { "X-Access-Code": code, "Content-Type": "application/json" };
+    var ag = e.agent || agentOf(conv);
+    if (ag) h["X-Agent"] = ag;
+    var body = { conversationId: conv, text: e.text.slice(-CAP), updates: e.updates, streams: e.order.length, startedAt: e.at, endedAt: e.end, complete: e.complete !== false };
+    return root.fetch(base + "/thinking", { method: "POST", headers: h, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); },
+        function () { return { status: 0, j: { error: "network" } }; })
+      .then(function (res) {
+        if (res.j && res.j.logged) { e.logged = res.j.path || "yes"; save(conv, e); paint(); return e.logged; }
+        var retry = res.status === 0 || res.status === 429 || res.status >= 500 || (res.j && res.j.error === "try_again");
+        if (retry && !attempt) return new Promise(function (ok) { setTimeout(ok, 5000); }).then(function () { return api.log(conv, e, 1); });
+        e.logged = "failed: " + ((res.j && res.j.error) || "HTTP " + res.status);
+        save(conv, e);
+        paint();
+        return e.logged;
+      });
+  };
+  function finish(conv, complete) {
+    var e = open[conv];
+    if (!e) return;
+    delete open[conv];
+    e.end = new Date().toISOString();
+    e.complete = complete;
+    save(conv, e);
+    api.log(conv, e);
+  }
+
+  /** Feed one incoming activity. Returns "think" | "final" | "user" | "". */
   api.take = function (a) {
     if (!a) return "";
-    if (fromUser(a)) { if (a.type === "message") { st.current = ""; st.done = false; return "user"; } return ""; }
+    var conv = convOf(a);
+    if (fromUser(a)) {
+      if (a.type !== "message") return "";
+      if (open[conv]) finish(conv, false); // the next prompt came before a reply: keep and log what we have
+      return "user";
+    }
     var si = info(a);
     if (si.type === "informative" || si.type === "streaming") {
       if (si.type === "informative") st.informative++; else st.streaming++;
       var text = typeof a.text === "string" ? a.text : "";
       if (!text) return "";
       st.withText++;
-      var id = si.id || ("noid-" + (a.replyToId || "x"));
-      var s = st.streams[id];
-      if (!s) {
-        s = st.streams[id] = { id: id, type: si.type, updates: 0, text: "", first: new Date().toISOString(), agent: agentNow() };
-        st.order.push(id);
-        if (st.order.length > MAXS) delete st.streams[st.order.shift()];
+      shown = conv;
+      var e = open[conv];
+      if (!e) {
+        e = open[conv] = { id: (a.replyToId || "") + "-" + Date.now().toString(36), at: new Date().toISOString(), parts: {}, order: [], updates: 0, text: "", agent: agentOf(conv) };
+        st.agents[e.agent || "?"] = 1;
       }
-      s.updates++;
-      // a growing stream repeats the earlier text; a stream of separate notes doesn't: keep both readable
-      if (text.indexOf(s.text) === 0) s.text = text; else s.text = (s.text ? s.text + "\n\n" : "") + text;
-      if (s.text.length > CAP) s.text = s.text.slice(s.text.length - CAP);
-      s.last = new Date().toISOString();
-      st.current = id;
-      st.done = false;
+      var sid = si.id || "noid";
+      if (!(sid in e.parts)) { e.order.push(sid); e.parts[sid] = ""; st.streams++; }
+      // a growing stream repeats its earlier text; a stream of separate notes doesn't: keep both readable
+      var prev = e.parts[sid];
+      e.parts[sid] = text.indexOf(prev) === 0 ? text : (prev ? prev + "\n\n" : "") + text;
+      if (e.parts[sid].length > CAP) e.parts[sid] = e.parts[sid].slice(-CAP);
+      e.updates++;
+      e.text = joined(e);
+      if (e.text.length > st.longest) st.longest = e.text.length;
+      save(conv, e);
       return "think";
     }
-    if (a.type === "message" || si.type === "final") {
+    if ((a.type === "message" && a.inputHint !== "ignoringInput") || si.type === "final") { // a progress note doesn't end it
       st.finals++;
-      if (st.current) { st.done = true; return "final"; }
+      shown = conv;
+      if (open[conv]) { finish(conv, true); return "final"; }
     }
     return "";
   };
+  api.current = function (conv) { return open[conv || shown] || null; };
   api.stats = function () {
-    var longest = 0;
-    st.order.forEach(function (k) { if (st.streams[k] && st.streams[k].text.length > longest) longest = st.streams[k].text.length; });
-    return { informative: st.informative, streaming: st.streaming, withText: st.withText, replies: st.finals, streams: st.order.length, longestText: longest };
+    return { informative: st.informative, streaming: st.streaming, withText: st.withText, replies: st.finals, streams: st.streams, longestText: st.longest };
   };
-  api.streams = function () { return st.order.map(function (k) { return st.streams[k]; }); };
-  api.current = function () { return st.current ? st.streams[st.current] || null : null; };
   api.report = function () {
     var s = api.stats();
-    var agents = {};
-    api.streams().forEach(function (x) { agents[x.agent || "?"] = 1; });
     return "#3 measurement: informative=" + s.informative + " streaming=" + s.streaming + " withText=" + s.withText +
-      " streams=" + s.streams + " longest=" + s.longestText + " chars, agents=" + Object.keys(agents).join(",") +
+      " streams=" + s.streams + " longest=" + s.longestText + " chars, agents=" + Object.keys(st.agents).join(",") +
       (s.withText ? " -> reasoning text DOES reach the page" : (s.informative ? " -> informative activities arrive WITHOUT text" : " -> nothing informative seen yet"));
   };
-  api._reset = function () { st = { informative: 0, withText: 0, streaming: 0, finals: 0, streams: {}, order: [], current: "", done: false }; };
+  api.show = function (conv) { shown = conv || ""; paint(); };
+  api._reset = function () { st = { informative: 0, withText: 0, streaming: 0, finals: 0, streams: 0, longest: 0, agents: {} }; open = {}; shown = ""; };
 
   var box = null;
-  function paint(what) {
-    if (cfg.showThinking === false || !root.document) return;
+  function hhmm(iso) { var d = new Date(iso); return isNaN(d) ? "" : ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+  function paint() {
+    if (cfg.showThinking === false || !root.document || !shown) return;
     var doc = root.document;
-    if (what === "user") { if (box) box.hidden = true; return; }
-    var s = api.current();
-    if (!s) return;
+    var list = api.entries(shown).slice().reverse();
+    if (!list.length) { if (box) box.hidden = true; return; }
     if (!box) {
       box = doc.createElement("details");
       box.id = "thinkbox";
-      box.style.cssText = "margin:4px 12px;padding:4px 10px;border:1px dashed rgba(128,128,128,.6);border-radius:8px;font-size:13px;max-height:40vh;overflow:auto";
-      box.appendChild(doc.createElement("summary"));
-      var pre = doc.createElement("div");
-      pre.style.cssText = "white-space:pre-wrap;word-break:break-word;opacity:.85;margin-top:4px";
-      box.appendChild(pre);
+      box.style.cssText = "margin:4px 12px;padding:4px 10px;border:1px dashed rgba(128,128,128,.6);border-radius:8px;font-size:13px;max-height:45vh;overflow:auto";
       var anchor = doc.getElementById("queued");
       if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
       else if (doc.body) doc.body.appendChild(box);
       else return;
     }
+    var live = open[shown];
+    var wasOpen = box.open;
+    box.innerHTML = "";
+    var sum = doc.createElement("summary");
+    sum.textContent = (live ? "💭 Thinking… · " : "💭 Reasoning · ") + list.length + (list.length === 1 ? " reply" : " replies") + " in this chat";
+    box.appendChild(sum);
+    list.forEach(function (e, i) {
+      var d = doc.createElement("details");
+      d.style.cssText = "margin:4px 0 4px 8px";
+      if (i === 0 && live && live.id === e.id) d.open = true;
+      var s = doc.createElement("summary");
+      var lg = e.logged ? (e.logged.indexOf("failed") === 0 ? " · ⚠ not logged" : " · logged ✓") : (live && live.id === e.id ? " · live" : " · logging…");
+      s.textContent = hhmm(e.at) + (e.agent ? " · " + e.agent : "") + " · " + e.updates + " updates" + (e.complete === false ? " · no reply seen" : "") + lg;
+      if (e.logged && e.logged.indexOf("failed") !== 0) s.title = e.logged;
+      var p = doc.createElement("div");
+      p.style.cssText = "white-space:pre-wrap;word-break:break-word;opacity:.85;margin:4px 0 0 8px";
+      p.textContent = e.text;
+      d.appendChild(s);
+      d.appendChild(p);
+      box.appendChild(d);
+    });
     box.hidden = false;
-    box.firstChild.textContent = st.done ? "💭 Reasoning for the last reply (" + s.updates + " updates)" : "💭 Thinking… (" + s.updates + " updates)";
-    box.lastChild.textContent = s.text;
-    if (what === "think") box.open = true;
-    if (what === "final") box.open = false;
+    box.open = wasOpen || !!live;
   }
+  api.paint = paint;
   function middleware() {
     return function (next) {
       return function (action) {
         if (action && action.type === "DIRECT_LINE/INCOMING_ACTIVITY" && action.payload) {
-          try { var w = api.take(action.payload.activity); if (w) paint(w); } catch (e) {}
+          try { var w = api.take(action.payload.activity); if (w === "think" || w === "final" || (w === "user" && !box)) paint(); } catch (e) {}
         }
         return next(action);
       };

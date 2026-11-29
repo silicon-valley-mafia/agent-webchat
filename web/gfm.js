@@ -456,22 +456,27 @@
   function prompts(scope) {
     var n = 0;
     Array.prototype.forEach.call(scope.querySelectorAll(".webchat__bubble--from-user .webchat__bubble__content"), function (c) {
-      var src = c.querySelector(".webchat__text-content");
-      if (!src) return;
-      var key = src.textContent || "";
+      // #74: Web Chat shows a plain-text prompt as ONE .webchat__text-content element PER LINE. Only the first was
+      // hidden before, so every later line stayed visible under the rendered copy ("last line repeated"). All of
+      // them are the source now: all hidden, their lines joined.
+      var srcs = Array.prototype.slice.call(c.querySelectorAll(".webchat__text-content"));
+      if (!srcs.length) return;
+      var hideAll = function () { srcs.forEach(function (x) { x.classList.add("aw-src"); }); };
+      var key = srcs.map(function (x) { return x.textContent || ""; }).join("\n");
       if (!key.trim()) return;
       var view = c.querySelector(".aw-prompt");
-      if (view && c.__awKey === key && c.__awFrom === "store") { src.classList.add("aw-src"); return; }
+      if (view && c.__awKey === key && c.__awFrom === "store") { hideAll(); return; }
       // the exact text from the store (keeps line breaks, indentation, the session header); else what is shown
-      var shown = domText(src);
+      var shown = srcs.map(domText).join("\n");
       var act = storeAct(shown, true);
-      if (view && c.__awKey === key && !act) { src.classList.add("aw-src"); return; }
+      if (view && c.__awKey === key && !act) { hideAll(); return; }
       var raw = act ? actText(act) : shown;
       c.__awFrom = act ? "store" : "dom";
-      if (!view) { view = doc.createElement("div"); view.className = "aw-prompt aw-md"; src.parentNode.insertBefore(view, src.nextSibling); }
+      var last = srcs[srcs.length - 1];
+      if (!view) { view = doc.createElement("div"); view.className = "aw-prompt aw-md"; last.parentNode.insertBefore(view, last.nextSibling); }
       view.innerHTML = renderPrompt(raw);
       view.setAttribute("data-aw-from", c.__awFrom);
-      src.classList.add("aw-src");
+      hideAll();
       c.__awKey = key;
       var b = c.closest ? c.closest(".webchat__bubble") : null;
       if (b) b.__awRaw = raw;

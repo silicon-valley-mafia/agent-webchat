@@ -45,6 +45,10 @@ window.AGENT_WEBCHAT_CONFIG = {
   feedback: true,             // web/feedback.js - 💬 feedback into the logs repo, one file per feedback (TODO #69)
   showThinking: true,         // web/thinking.js - 💭 reasoning text of Anthropic agents, kept per chat (TODO #3)
   storageNotice: true,        // web/storage.js - owner/admin: warn when every artifacts repo is nearly full (TODO #70)
+  draftAutosave: true,        // web/extras.js - unsent text kept per conversation in this browser, put back after a reload
+  reconnectBanner: true,      // web/extras.js - "connection lost - reconnecting" / "failed - Reload" / "offline" line
+  versionStamp: true,         // web/extras.js - "build abc1234 · 29 Nov 11:27" in the header (pages.yml writes it)
+  versionCheck: true,         // web/extras.js - one GitHub request per load: offer "New version - reload" when outdated
   thinkingLog: true,          // web/thinking.js - also write each reply's reasoning to the chat's log folder (thinking/)
   pinContext: true,           // web/pin.js - 📌 pinned text added to your next / every message, per agent (TODO #38)
   copyPrompt: true,           // web/copyprompt.js - Copy / Reuse under the messages you send (TODO #50)

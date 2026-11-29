@@ -1,0 +1,117 @@
+[
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "import { json, createOnly, contentsUrl, ghHeaders, localParts, CONV_RE, agentNum } from \"./index.js\";\n",
+  "replace": "import { json, createOnly, contentsUrl, ghHeaders, localParts, CONV_RE, agentNum } from \"./index.js\";\nimport { pickArtifactRepo, resolvePoolRepo } from \"./pool.js\"; // TODO #70 (artifacts repo pool)\n"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "    const uploadId = newUploadId(env);\n",
+  "replace": "    // TODO #70: with a pool, the first repo that still has room for this whole file (step D: refuse when none)\n    const pick = await pickArtifactRepo(env, size);\n    if (pick.error) return json({ error: pick.error, maxMB: pick.maxMB, pool: pick.pool }, 413, origin);\n    const uploadId = newUploadId(env);\n"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "    return json({ enabled: true, repo: artifactRepo(env), uploadId,",
+  "replace": "    return json({ enabled: true, repo: pick.repo, uploadId,"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "    const target = { repo: artifactRepo(env), token: artifactToken(env) };\n",
+  "replace": "    const repo = resolvePoolRepo(env, typeof body.repo === \"string\" ? body.repo : \"\"); // TODO #70: the repo begin chose\n    if (!repo) return json({ error: \"bad_repo\" }, 400, origin);\n    const target = { repo, token: artifactToken(env) };\n"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "    return json({ ok: true, path: folder + \"/\" + mname, repo: artifactRepo(env) }, 200, origin);",
+  "replace": "    return json({ ok: true, path: folder + \"/\" + mname, repo }, 200, origin);"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "  const path = artifactFolder(person, id, uploadId, agentNum(env)) + \"/\" + partName(safeFileName(q.get(\"name\")), i, n);\n",
+  "replace": "  const repo = resolvePoolRepo(env, q.get(\"repo\") || \"\"); // TODO #70: only repos of the pool\n  if (!repo) return json({ error: \"bad_repo\" }, 400, origin);\n  const path = artifactFolder(person, id, uploadId, agentNum(env)) + \"/\" + partName(safeFileName(q.get(\"name\")), i, n);\n"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "    r = await fetch(contentsUrl(env, path, artifactRepo(env)), {",
+  "replace": "    r = await fetch(contentsUrl(env, path, repo), {"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "  if (r.ok) return json({ ok: true, created: true, path, repo: artifactRepo(env) }, 200, origin);",
+  "replace": "  if (r.ok) return json({ ok: true, created: true, path, repo }, 200, origin);"
+ },
+ {
+  "file": "worker/src/artifacts.js",
+  "find": "return json({ ok: true, exists: true, path, repo: artifactRepo(env) }, 200, origin);",
+  "replace": "return json({ ok: true, exists: true, path, repo }, 200, origin);"
+ },
+ {
+  "file": "worker/src/config.js",
+  "find": "  for (const k of [\"logs\", \"artifacts\"]) if (typeof raw[k] === \"string\" && REPO_RE.test(raw[k].trim())) out[k] = raw[k].trim();\n",
+  "replace": "  for (const k of [\"logs\", \"artifacts\"]) if (typeof raw[k] === \"string\" && REPO_RE.test(raw[k].trim())) out[k] = raw[k].trim();\n  // TODO #70: \"artifacts\" as a list = a POOL (at most 5, in order); uploads go to the first repo with room\n  if (Array.isArray(raw.artifacts)) {\n    const pool = [];\n    for (const r of raw.artifacts) {\n      const t = typeof r === \"string\" ? r.trim() : \"\";\n      if (t && REPO_RE.test(t) && pool.indexOf(t) < 0 && pool.length < 5) pool.push(t);\n    }\n    if (pool.length) {\n      out.artifacts = pool[0];\n      out.artifactsPool = pool;\n    }\n  }\n  for (const k of [\"artifactsMaxMB\", \"artifactsWarnMB\"]) {\n    const n = Number(raw[k]);\n    if (Number.isInteger(n) && n >= 50 && n <= 100000) out[k] = n;\n  }\n"
+ },
+ {
+  "file": "worker/src/config.js",
+  "find": " *   \"repos\": { \"logs\": \"owner/repo\", \"artifacts\": \"owner/repo\" }   #52: where NEW logs / uploads are written\n",
+  "replace": " *   \"repos\": { \"logs\": \"owner/repo\", \"artifacts\": \"owner/repo\" }   #52: where NEW logs / uploads are written\n *            \"artifacts\": [\"owner/a-1\", \"owner/a-2\"], \"artifactsMaxMB\": 4500, \"artifactsWarnMB\": 4000   #70: a pool\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "import { handleThinking } from \"./thinking.js\"; // TODO #3 (reasoning text -> the chat's log folder)\n",
+  "replace": "import { handleThinking } from \"./thinking.js\"; // TODO #3 (reasoning text -> the chat's log folder)\nimport { poolOn, poolStatus } from \"./pool.js\"; // TODO #70 (artifacts repo pool)\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "  if (d.repos && d.repos.artifacts) out.ARTIFACT_REPO = d.repos.artifacts;\n",
+  "replace": "  if (d.repos && d.repos.artifacts) out.ARTIFACT_REPO = d.repos.artifacts;\n  if (d.repos && d.repos.artifactsPool) out.ARTIFACT_POOL = d.repos.artifactsPool.join(\",\"); // TODO #70\n  if (d.repos && d.repos.artifactsMaxMB) out.ARTIFACT_POOL_MAX_MB = String(d.repos.artifactsMaxMB);\n  if (d.repos && d.repos.artifactsWarnMB) out.ARTIFACT_POOL_WARN_MB = String(d.repos.artifactsWarnMB);\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "      if (url.searchParams.get(\"repos\") === \"1\") j.repos = await repoCheck(env); // TODO #52 part 2\n",
+  "replace": "      if (url.searchParams.get(\"repos\") === \"1\") {\n        j.repos = await repoCheck(env); // TODO #52 part 2\n        // TODO #70: each pool repo in order: readable + size in MB (no names)\n        if (poolOn(env)) j.repos = { ...j.repos, artifactsPool: (await poolStatus(env)).pool.map((p) => ({ readable: p.mb !== null, mb: p.mb })) };\n      }\n"
+ },
+ {
+  "file": "worker/src/main.js",
+  "find": "      j.repos = { logs: env.LOG_REPO || \"\", artifacts: env.ARTIFACT_REPO || \"\" };\n",
+  "replace": "      j.repos = { logs: env.LOG_REPO || \"\", artifacts: env.ARTIFACT_REPO || \"\" };\n      // TODO #70 step A: pool sizes for owner / admin codes only (web/storage.js warns when every repo is nearly full)\n      if (person.admin && poolOn(env)) j.storage = await poolStatus(env);\n"
+ },
+ {
+  "file": "web/files.js",
+  "find": "\"&name=\" + encodeURIComponent(file.name || \"file\") + \"&i=\" + i + \"&n=\" + n;",
+  "replace": "\"&name=\" + encodeURIComponent(file.name || \"file\") + \"&i=\" + i + \"&n=\" + n + (art.repo ? \"&repo=\" + encodeURIComponent(art.repo) : \"\"); // TODO #70"
+ },
+ {
+  "file": "web/files.js",
+  "find": "parts: results, attempt: art.attempt || 0 })",
+  "replace": "parts: results, attempt: art.attempt || 0, repo: art.repo || \"\" })"
+ },
+ {
+  "file": "web/app.js",
+  "find": "(e.code === \"too_large\" ? \"larger than the Worker's ARTIFACT_MAX_BYTES\" : e.message)",
+  "replace": "(e.code === \"too_large\" ? \"larger than the Worker's ARTIFACT_MAX_BYTES\" : e.code === \"too_large_for_pool\" ? \"larger than one artifacts repo may hold (\" + (e.maxMB || \"?\") + \" MB)\" : e.code === \"pool_full\" ? \"every artifacts repo is full - the owner needs to add a repo\" : e.message)"
+ },
+ {
+  "file": "web/app.js",
+  "find": "if (e.code !== \"too_large\") retryButton(",
+  "replace": "if ([\"too_large\", \"too_large_for_pool\", \"pool_full\"].indexOf(e.code) < 0) retryButton("
+ },
+ {
+  "file": "web/files.js",
+  "find": "var e = new Error(j.error || \"HTTP \" + r.status); e.code = j.error; throw e;",
+  "replace": "var e = new Error(j.error || \"HTTP \" + r.status); e.code = j.error; e.maxMB = j.maxMB; throw e;"
+ },
+ {
+  "file": "web/index.html",
+  "find": "  <script src=\"thinking.js\"></script>\n  <script src=\"app.js\"></script>\n",
+  "replace": "  <script src=\"thinking.js\"></script>\n  <script src=\"storage.js\"></script>\n  <script src=\"app.js\"></script>\n"
+ },
+ {
+  "file": "web/config.js",
+  "find": "  thinkingLog: true,",
+  "replace": "  storageNotice: true,        // web/storage.js - owner/admin: warn when every artifacts repo is nearly full (TODO #70)\n  thinkingLog: true,"
+ },
+ {
+  "file": "worker/test/pin.test.js",
+  "find": "import \"./thinking.test.js\"; // TODO #3: POST /thinking -> <session folder>/thinking/<HHMMSS>-<hex>.md\n",
+  "replace": "import \"./thinking.test.js\"; // TODO #3: POST /thinking -> <session folder>/thinking/<HHMMSS>-<hex>.md\nimport \"./pool.test.js\"; // TODO #70: artifacts repo pool, storage notice, step D refusals\n"
+ }
+]

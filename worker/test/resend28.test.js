@@ -38,6 +38,7 @@ test("#28 resend: one SEND_MESSAGE into the open chat's store; nothing without a
   assert.equal(off.AgentCopyPrompt.canSend(), false, "resendPrompt: false");
   const src = fs.readFileSync(new URL("../../web/copyprompt.js", import.meta.url), "utf8");
   assert.ok(src.includes("api.placeRegen(scope);") && src.includes("\\u21bb Regenerate"));
+  assert.equal(C.placeRegen(), false, "no document (vm): nothing, no throw");
 });
 
 test("#33 step 3 pure helpers: pickOther / convOfPath / idsOf / agentIdOf", () => {

@@ -156,12 +156,81 @@
     return "- " + (file.name || "file") + " (" + fmt(file.size) + "): " + bits.join("; ") + ".";
   }
 
+  // ---------- SHA-256, incremental (TODO #5) ----------
+  // Web Crypto can only hash a whole buffer at once, which capped the whole-file hash at 256 MiB (the file had to
+  // fit in memory). This hashes part by part as the parts are uploaded, so any size gets a whole-file hash while
+  // only one part (<= 70 MiB) is in memory at a time.
+  var K256 = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+  function Sha256() {
+    this.h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    this.w = new Uint32Array(64);
+    this.buf = new Uint8Array(64);
+    this.n = 0;      // bytes waiting in buf
+    this.len = 0;    // total bytes (a Number: exact up to 2^53)
+  }
+  Sha256.prototype.block = function (b, o) {
+    var w = this.w, h = this.h, i, t1, t2;
+    for (i = 0; i < 16; i++) w[i] = (b[o + 4 * i] << 24) | (b[o + 4 * i + 1] << 16) | (b[o + 4 * i + 2] << 8) | b[o + 4 * i + 3];
+    for (i = 16; i < 64; i++) {
+      var x = w[i - 15], y = w[i - 2];
+      var s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      var s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    var a = h[0], bb = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (i = 0; i < 64; i++) {
+      var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      t1 = (hh + S1 + ((e & f) ^ (~e & g)) + K256[i] + w[i]) | 0;
+      var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      t2 = (S0 + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
+      hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+    }
+    h[0] += a; h[1] += bb; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  };
+  Sha256.prototype.update = function (data) {
+    var i = 0, len = data.length;
+    this.len += len;
+    if (this.n) {
+      while (i < len && this.n < 64) this.buf[this.n++] = data[i++];
+      if (this.n < 64) return this;
+      this.block(this.buf, 0);
+      this.n = 0;
+    }
+    for (; i + 64 <= len; i += 64) this.block(data, i);
+    while (i < len) this.buf[this.n++] = data[i++];
+    return this;
+  };
+  Sha256.prototype.hex = function () {
+    var bits = this.len * 8, pad = new Uint8Array(((this.n < 56 ? 56 : 120) - this.n) + 8);
+    pad[0] = 0x80;
+    var hi = Math.floor(bits / 4294967296), lo = bits >>> 0, p = pad.length - 8;
+    pad[p] = hi >>> 24; pad[p + 1] = hi >>> 16; pad[p + 2] = hi >>> 8; pad[p + 3] = hi;
+    pad[p + 4] = lo >>> 24; pad[p + 5] = lo >>> 16; pad[p + 6] = lo >>> 8; pad[p + 7] = lo;
+    var len = this.len;
+    this.update(pad);
+    this.len = len;
+    var s = "";
+    for (var i = 0; i < 8; i++) s += ("00000000" + this.h[i].toString(16)).slice(-8);
+    return s;
+  };
+
   // ---------- artifact upload (to the Worker) ----------
   function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join(""); }
-  function sha256(blob) {
-    if (!(root.crypto && root.crypto.subtle)) return Promise.resolve("");
-    return blob.arrayBuffer().then(function (b) { return root.crypto.subtle.digest("SHA-256", b); }).then(hex, function () { return ""; });
+  /** SHA-256 of bytes already in memory (Web Crypto, else the incremental one). */
+  function sha256Bytes(u8) {
+    if (root.crypto && root.crypto.subtle) return root.crypto.subtle.digest("SHA-256", u8).then(hex, function () { return new Sha256().update(u8).hex(); });
+    return Promise.resolve(new Sha256().update(u8).hex());
   }
+  function sha256(blob) { return bytesOf(blob).then(sha256Bytes, function () { return ""; }); }
   function base64(blob) {
     if (typeof FileReader === "function") {
       return new Promise(function (resolve, reject) {
@@ -188,40 +257,49 @@
     }).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || "HTTP " + r.status); e.code = j.error; throw e; } return j.enabled ? j : null; }); });
   }
 
-  /** Uploads every part (create-only, retried on conflicts), then MANIFEST.md. onState(text). */
+  /**
+   * Uploads every part (create-only, retried on conflicts), then MANIFEST.md. onState(text).
+   * TODO #5: no size limit here any more. Parts are read one at a time, in order; each part's bytes feed both its
+   * own SHA-256 and the whole-file SHA-256 (incremental), so the manifest always has a whole-file hash.
+   */
   function uploadArtifact(ctx, file, art, onState) {
     var n = art.parts, pb = art.partBytes, results = [];
+    var whole = new Sha256(), wholeOk = true;
     var chain = Promise.resolve();
     for (var i = 1; i <= n; i++) (function (i) {
       chain = chain.then(function () {
         var slice = file.slice((i - 1) * pb, i * pb);
         onState && onState("Saving " + (file.name || "file") + (n > 1 ? " part " + i + "/" + n : "") + "…");
-        return Promise.all([base64(slice), sha256(slice)]).then(function (v) {
-          var msg = "webchat upload: " + (file.name || "file") + (n > 1 ? " part " + i + "/" + n : "");
-          var body = new Blob(['{"message":', JSON.stringify(msg), ',"content":"', v[0], '"}'], { type: "application/json" });
-          var qs = "conversationId=" + encodeURIComponent(ctx.conversationId) + "&uploadId=" + encodeURIComponent(art.uploadId) +
-            "&name=" + encodeURIComponent(file.name || "file") + "&i=" + i + "&n=" + n;
-          var attempt = function (k) {
-            return fetch(ctx.base + "/artifact/put?" + qs, { method: "POST", headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" }, body: body })
-              .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); },
-                function () { return { status: 0, j: { retry: true } }; })
-              .then(function (res) {
-                if (res.j.ok) return true;
-                if (k < 4 && (res.j.retry || res.status === 429 || res.status === 0)) return sleep(2000 * (k + 1)).then(function () { return attempt(k + 1); });
-                return false;
-              });
-          };
-          return attempt(0).then(function (ok) { results.push({ bytes: slice.size, sha256: v[1], ok: ok }); });
+        return bytesOf(slice).then(function (u8) {
+          whole.update(u8);
+          return sha256Bytes(u8);
+        }, function () { wholeOk = false; return ""; }).then(function (partSha) {
+          return base64(slice).then(function (b64) { return [b64, partSha]; });
         });
+      }).then(function (v) {
+        var msg = "webchat upload: " + (file.name || "file") + (n > 1 ? " part " + i + "/" + n : "");
+        var body = new Blob(['{"message":', JSON.stringify(msg), ',"content":"', v[0], '"}'], { type: "application/json" });
+        var qs = "conversationId=" + encodeURIComponent(ctx.conversationId) + "&uploadId=" + encodeURIComponent(art.uploadId) +
+          "&name=" + encodeURIComponent(file.name || "file") + "&i=" + i + "&n=" + n;
+        var attempt = function (k) {
+          return fetch(ctx.base + "/artifact/put?" + qs, { method: "POST", headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" }, body: body })
+            .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); },
+              function () { return { status: 0, j: { retry: true } }; })
+            .then(function (res) {
+              if (res.j.ok) return true;
+              if (k < 4 && (res.j.retry || res.status === 429 || res.status === 0)) return sleep(2000 * (k + 1)).then(function () { return attempt(k + 1); });
+              return false;
+            });
+        };
+        return attempt(0).then(function (ok) { results.push({ bytes: Math.min(pb, file.size - (i - 1) * pb), sha256: v[1], ok: ok }); });
       });
     })(i);
     return chain
-      .then(function () { return file.size <= 256 * MiB ? sha256(file) : ""; })
-      .then(function (whole) {
+      .then(function () {
         return fetch(ctx.base + "/artifact", {
           method: "POST",
           headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" },
-          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: whole, parts: results })
+          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: wholeOk ? whole.hex() : "", parts: results })
         }).then(function (r) { return r.ok; }, function () { return false; });
       })
       .then(function (manifestOk) {
@@ -232,6 +310,7 @@
 
   root.AgentFiles = {
     crc32: crc32, makeZip: makeZip, deflateRaw: deflateRaw, ext: ext, limits: limits, planDelivery: planDelivery,
-    batch: batch, describe: describe, beginArtifact: beginArtifact, uploadArtifact: uploadArtifact, fmt: fmt, DEFAULT_TYPES: DEFAULT_TYPES
+    batch: batch, describe: describe, beginArtifact: beginArtifact, uploadArtifact: uploadArtifact, fmt: fmt, DEFAULT_TYPES: DEFAULT_TYPES,
+    Sha256: Sha256, sha256: sha256
   };
 })(typeof window !== "undefined" ? window : globalThis);

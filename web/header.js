@@ -1,16 +1,21 @@
 /* agent-webchat: TODO #51 - session header from the private config repo (docs/CONFIG.md)
- *              + TODO #62 - identity header (docs/TODO-5.md).
+ *              + TODO #62 - identity header (docs/TODO-5.md)
+ *              + TODO #38 - 📌 pinned text (web/pin.js).
  *
  * The Worker answers /token and /resume with header: {text, every, first?}:
  *   text  = the person's own header (#51): on top of the first message of a chat and then of every N-th message
  *           (every: 0 = first message only; every: 10 = messages 1, 11, 21, ...);
  *   first = the identity block (#62, only for agents with "identityHeader": true in the config repo): written and
  *           signed by the Worker, added to the FIRST message only, above text.
+ * pin   = AgentPin.take() (#38): your pinned text when it is switched on (next message only, or every message).
  *
  *   [session header]
  *   <first>
  *
  *   <text>
+ *
+ *   📌 pinned:
+ *   <pin>
  *   [end of header]
  *
  *   <your message>
@@ -18,7 +23,7 @@
  * It is plain text inside the message, so every agent gets it without a Copilot Studio change, and the transcript
  * shows it. Messages are counted per conversation in localStorage (agentHeaderCount), so a reload keeps the count.
  * How: wraps window.fetch (remembers the header per Direct Line token) and WebChat.createDirectLine (like role.js).
- * Off switch: sessionHeader: false in web/config.js (both parts). app.js is unchanged.
+ * Off switches: sessionHeader: false (#51 + #62 parts), pinContext: false (#38) in web/config.js. app.js is unchanged.
  */
 (function (root) {
   "use strict";
@@ -69,19 +74,25 @@
     out.text = "[session header]\n" + text + "\n[end of header]" + (activity.text ? "\n\n" + activity.text : "");
     return out;
   };
+  /** Remembers token -> conversation (always, so #38 knows the agent) and the header parts (may be empty). */
   api.remember = function (token, conv, header) {
-    if (!token || !conv || !header || typeof header !== "object") return;
-    var text = typeof header.text === "string" ? header.text : "";
-    var first = typeof header.first === "string" ? header.first : "";
-    if (!text && !first) return;
+    if (!token || !conv) return;
+    var h = header && typeof header === "object" ? header : {};
     var keys = Object.keys(byToken);
     if (keys.length > 20) delete byToken[keys[0]];
-    var every = Number(header.every);
-    byToken[token] = { conv: conv, text: text, first: first, every: every > 0 ? Math.floor(every) : 0 };
+    var every = Number(h.every);
+    byToken[token] = {
+      conv: conv,
+      text: typeof h.text === "string" ? h.text : "",
+      first: typeof h.first === "string" ? h.first : "",
+      every: every > 0 ? Math.floor(every) : 0
+    };
   };
   api.forToken = function (token) { return byToken[token] || null; };
   root.AgentHeader = api;
-  if (cfg.sessionHeader === false) return;
+  var headerOn = cfg.sessionHeader !== false;
+  var pinOn = cfg.pinContext !== false;
+  if (!headerOn && !pinOn) return;
 
   var base = cfg.tokenEndpoint && cfg.tokenEndpoint.indexOf("REPLACE_WITH") !== 0 ? cfg.tokenEndpoint.replace(/\/token\/?$/, "") : "";
   var origFetch = root.fetch;
@@ -93,7 +104,7 @@
       return p.then(function (r) {
         if (!r || !r.ok || !r.clone) return r;
         return r.clone().json().then(function (j) {
-          if (j && j.token && j.header) api.remember(j.token, j.conversationId, j.header);
+          if (j && j.token) api.remember(j.token, j.conversationId, headerOn ? j.header : null);
           return r;
         }, function () { return r; });
       });
@@ -105,14 +116,19 @@
     var orig = W.createDirectLine;
     W.createDirectLine = function (opts) {
       var dl = orig.apply(this, arguments);
-      var h = api.forToken(opts && opts.token);
-      if (!h || !dl || typeof dl.postActivity !== "function") return dl;
+      if (!dl || typeof dl.postActivity !== "function") return dl;
+      var token = opts && opts.token;
       var post = dl.postActivity;
       dl.postActivity = function (activity) {
         if (activity && activity.type === "message") {
-          var t = api.textFor(h, api.count(h.conv));
+          var h = api.forToken(token);
+          var parts = [];
+          if (h && headerOn) parts.push(api.textFor(h, api.count(h.conv)));
+          var P = root.AgentPin;
+          if (pinOn && P && typeof P.take === "function") parts.push(P.take(h ? h.conv : ""));
+          var t = parts.filter(Boolean).join("\n\n");
           if (t) activity = api.wrap(activity, t);
-          api.bump(h.conv);
+          if (h) api.bump(h.conv);
         }
         return post.call(dl, activity);
       };

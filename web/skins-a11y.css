@@ -1,0 +1,78 @@
+/* agent-webchat TODO #26 audit (2026-11-30): contrast + accessibility fixes for skin rounds 1-3, the 🎨 menu and small screens.
+ * Loaded LAST (after skins4.css). Each rule below repeats an earlier rule with the same selector and only fixed values,
+ * so it wins by source order; the earlier files stay as they were. Found by a 63-call multi-agent review; every text
+ * colour here was recomputed to WCAG AA 4.5:1 (worker/test/audit26.test.js). */
+
+/* ---------- round 1 (skins.css) ---------- */
+#awlooks button:focus-visible { background: var(--chip); outline: 2px solid var(--link); outline-offset: -2px; }
+[data-skin="messenger"] { --bg: #f2f2f7; --panel: #ffffff; --text: #000000; --muted: #6e6e73; --border: #e5e5ea; --header: #f9f9f9; --header-text: #000000; --code: #f2f2f7; --link: #0073e9; --link-visited: #5e5ce6; --chip: #f2f2f7; }
+html.aw-gfm[data-skin="messenger"] { --aw-u-bg: #0073e9; --aw-u-border: #0073e9; --aw-u-text: #ffffff; --aw-u-pre: rgba(255,255,255,.18); --aw-u-b: rgba(255,255,255,.35); }
+[data-skin="gradient"] header { background: linear-gradient(100deg, #6d28d9 0%, #db2777 55%, #a26807 100%); }
+html.aw-gfm[data-skin="nord"] { --aw-u-bg: #5477a3; --aw-u-border: #5477a3; --aw-u-text: #ffffff; --aw-u-pre: rgba(255,255,255,.18); --aw-u-b: rgba(255,255,255,.35); --aw-b: #d8dee9; --aw-pre: #eceff4; --aw-zebra: #eceff4; }
+[data-skin="solarized"] { --bg: #eee8d5; --panel: #fdf6e3; --text: #586e75; --muted: #59696f; --border: #e0d8c0; --header: #073642; --header-text: #fdf6e3; --code: #eee8d5; --link: #2076b3; --link-visited: #6c71c4; --chip: #eee8d5; }
+[data-skin="solarized"][data-theme="dark"] { --bg: #00212b; --panel: #002b36; --text: #93a1a1; --muted: #8c9ea0; --border: #073642; --header: #073642; --header-text: #eee8d5; --code: #073642; --link: #2aa198; --link-visited: #6c71c4; --chip: #073642; }
+html.aw-gfm[data-skin="solarized"] { --aw-u-bg: #2074b0; --aw-u-border: #2074b0; --aw-u-text: #fdf6e3; --aw-u-pre: rgba(255,255,255,.18); --aw-u-b: rgba(255,255,255,.35); --aw-b: #e0d8c0; --aw-pre: #eee8d5; --aw-zebra: #f5efdc; }
+[data-skin="forest"] { --bg: #e3efe6; --panel: #fbfdfb; --text: #1b3a26; --muted: #4f7a5e; --border: #cfe3d4; --header: #14532d; --header-text: #ecfdf5; --code: #e3efe6; --link: #14793a; --link-visited: #0f766e; --chip: #e3efe6; }
+
+/* ---------- round 2 (skins2.css) ---------- */
+[data-skin="sunset"] header { background: linear-gradient(100deg, #c2410c 0%, #ca4c0a 45%, #e11d48 100%); }
+html.aw-gfm[data-skin="sunset"] { --aw-u-bg: linear-gradient(135deg, #ca4c0a, #e11d48); --aw-u-border: transparent; --aw-u-text: #ffffff; --aw-u-pre: rgba(255,255,255,.18); --aw-u-b: rgba(255,255,255,.35); --aw-b: #fbd9c4; --aw-pre: #fff5ee; --aw-zebra: #fff7f2; }
+[data-skin="lavender"] { --bg: #efeaf9; --panel: #f6f3fc; --text: #2f2545; --muted: #706487; --border: #e4dcf5; --header: #f6f3fc; --header-text: #2f2545; --code: #efeaf9; --link: #7c5cc4; --link-visited: #a2479b; --chip: #ece5fa; }
+[data-skin="coffee"] { --bg: #ece2d6; --panel: #f5efe8; --text: #3b2a1e; --muted: #766053; --border: #e6d8c9; --header: #4a3324; --header-text: #fff4e8; --code: #ece2d6; --link: #6f4e37; --link-visited: #7c3a5a; --chip: #ece2d6; }
+[data-skin="amber"] { --bg: #f3ecd8; --panel: #fbf6ea; --text: #5a3d00; --muted: #8a6a2a; --border: #e8d6a8; --header: #5a3d00; --header-text: #fff1cc; --code: #fff1cc; --link: #ab4f09; --link-visited: #92400e; --chip: #fff1cc; }
+[data-skin="pastel"] { --bg: #e8f6f1; --panel: #f3fbf8; --text: #28323a; --muted: #627075; --border: #d8efe8; --header: #dff3fb; --header-text: #28323a; --code: #eef8f5; --link: #2f9e8f; --link-visited: #b0679a; --chip: #ffe4d6; }
+[data-skin="slate"] { --bg: #e2e8f0; --panel: #f1f5f9; --text: #0f172a; --muted: #59687d; --border: #e2e8f0; --header: #1e293b; --header-text: #f8fafc; --code: #e2e8f0; --link: #1d4ed8; --link-visited: #6d28d9; --chip: #e2e8f0; }
+[data-skin="notebook"] #chatwrap .webchat__bubble:not(.webchat__bubble--from-user)::before { content: "Out:"; color: #bf360c; }
+[data-skin="timeline"] { --bg: #f1f5f9; --panel: #f8fafc; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; --header: #f8fafc; --header-text: #0f172a; --code: #f1f5f9; --link: #0b7b71; --link-visited: #7c3aed; --chip: #ccfbf1; }
+[data-skin="retro"] header { background: linear-gradient(90deg, #000080, #0f79bf); margin: 3px; padding: 3px 6px; }
+
+/* ---------- round 3 (skins3.css) ---------- */
+[data-skin="sakura"] { --bg: #fdeef2; --panel: #fff7f9; --text: #3d2b33; --muted: #836470; --border: #f6dbe3; --header: #fff7f9; --header-text: #3d2b33; --code: #fdeef2; --link: #c2255c; --link-visited: #862e9c; --chip: #fde4ec; }
+html.aw-gfm[data-skin="mint"] { --aw-u-bg: #10b981; --aw-u-border: #10b981; --aw-u-text: #052e1f; --aw-u-pre: rgba(255,255,255,.35); --aw-u-b: rgba(5,46,31,.3); --aw-b: #d3efe3; --aw-pre: #f2fbf7; --aw-zebra: #f5fcf9; }
+html.aw-gfm[data-skin="mint"][data-theme="dark"] { --aw-u-text: #ffffff; --aw-u-pre: rgba(0,0,0,.25); --aw-u-b: rgba(255,255,255,.35); --aw-u-bg: #047857; --aw-u-border: #059669; --aw-b: #173a2b; --aw-pre: #0d2018; --aw-zebra: #0a1a13; }
+html.aw-gfm[data-skin="ember"] { --aw-u-bg: linear-gradient(135deg, #dc2626, #ca4c0a); --aw-u-border: transparent; --aw-u-text: #ffffff; --aw-u-pre: rgba(255,255,255,.18); --aw-u-b: rgba(255,255,255,.35); --aw-b: #eddcd6; --aw-pre: #faf6f4; --aw-zebra: #fcf8f6; }
+[data-skin="arctic"] { --bg: #eaf4fb; --panel: #f5fafd; --text: #102a43; --muted: #537088; --border: #dceaf5; --header: #ffffff; --header-text: #102a43; --code: #eaf4fb; --link: #0369a1; --link-visited: #6d28d9; --chip: #dbeefe; }
+[data-skin="sepia"] { --bg: #ece2c9; --panel: #f4ecd8; --text: #433422; --muted: #745f47; --border: #e0d0ad; --header: #f4ecd8; --header-text: #433422; --code: #ebe0c4; --link: #8b5e34; --link-visited: #6b4a7a; --chip: #e5d6b5; }
+[data-skin="steel"] { --bg: #e4e7eb; --panel: #eef0f2; --text: #1f2933; --muted: #616e7c; --border: #d9dde1; --header: #323f4b; --header-text: #f5f7fa; --code: #e4e7eb; --link: #b63d0b; --link-visited: #7c3aed; --chip: #e4e7eb; }
+[data-skin="candy"] { --bg: #fdeefa; --panel: #fff8fd; --text: #2d1e3a; --muted: #7d6a8f; --border: #fde1f0; --header-text: #2d1e3a; --code: #eef6ff; --link: #d6247f; --link-visited: #2563eb; --chip: #fff3b0; }
+[data-skin="candy"] header button { border-color: rgba(45,30,58,.45); }
+[data-skin="candy"][data-theme="dark"] header button { border-color: rgba(255,255,255,.6); }
+[data-skin="candy"] :is(#who, #logstate, #upstate) { color: #2d1e3a; }
+[data-skin="candy"][data-theme="dark"] :is(#who, #logstate, #upstate) { color: rgba(255,255,255,.9); }
+html.aw-gfm[data-skin="candy"] { --aw-u-bg: #ff6fb5; --aw-u-border: #ff6fb5; --aw-u-text: #2d1e3a; --aw-u-pre: rgba(255,255,255,.4); --aw-u-b: rgba(45,30,58,.3); --aw-b: #fde1f0; --aw-pre: #eef6ff; --aw-zebra: #fff8fd; }
+html.aw-gfm[data-skin="candy"][data-theme="dark"] { --aw-u-text: #ffffff; --aw-u-pre: rgba(0,0,0,.25); --aw-u-b: rgba(255,255,255,.4); --aw-u-bg: #b0306f; --aw-u-border: #d6247f; --aw-b: #3a2540; --aw-pre: #1c2235; --aw-zebra: #1a1020; }
+[data-skin="slides"] #chatwrap .webchat__bubble--from-user .webchat__bubble__content:has(> .aw-prompt) { border-radius: 24px !important; }
+
+/* ---------- every skin and layout ---------- */
+/* layouts with --panel: transparent: give pop-ups and form controls a solid face so text never sits on the chat behind */
+:is([data-skin="cards"], [data-skin="glass"], [data-skin="blueprint"]) :is(#dropzone div, .railhead select) { background: var(--bg); }
+[data-skin="cards"] #awlooks { background: var(--bg); }
+/* Notebook: Web Chat lays the user bubble out right-to-left, so put the "In [n]:" gutter back on the left; never wrap it */
+[data-skin="notebook"] #chatwrap .webchat__bubble--from-user { flex-direction: row !important; }
+[data-skin="notebook"] #chatwrap .webchat__bubble::before { width: 76px; white-space: nowrap; }
+/* menu focus ring visible in every skin */
+#awlooks button:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+/* small screens: Kiosk header slimmed so the chat keeps most of the height */
+@media (max-width: 600px) {
+  [data-skin="kiosk"] header { padding: 6px 8px; gap: 6px; }
+  [data-skin="kiosk"] header h1 { font-size: 18px; }
+  [data-skin="kiosk"] header button { padding: 4px 10px; font-size: 15px; }
+  [data-skin="kiosk"] header select { max-width: 40vw; }
+  [data-skin="kiosk"] #chatwrap .webchat__send-box { margin: 4px 8px 8px; }
+  #chatwrap .aw-tools button { min-height: 32px; }
+}
+/* touch: comfortable tap targets even in Compact / Retro / Kiosk */
+@media (pointer: coarse) {
+  header button, #awlooks button { min-height: 36px; min-width: 36px; }
+}
+/* motion and Windows high-contrast */
+@media (prefers-reduced-motion: reduce) {
+  :root *, :root *::before, :root *::after { transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  [data-skin] #awlooks, [data-skin] header { animation: none !important; }
+}
+@media (forced-colors: active) {
+  #awlooks { border: 1px solid CanvasText; }
+  #awlooks button[aria-checked="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  #awlooks button[aria-checked="true"] .tick { color: HighlightText; }
+  #awlooks button:focus-visible { outline: 2px solid CanvasText; }
+}

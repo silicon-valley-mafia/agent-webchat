@@ -22,6 +22,7 @@ import "./skins26b.test.js"; // #26 round 2: 10 more skins + 7 more layouts
 import "./skins26c.test.js"; // #26 round 3: 10 more skins + 7 more layouts
 import "./skins26d.test.js"; // #26 round 4: 10 more skins + 7 more layouts
 import "./audit26.test.js"; // #26 audit: contrast, avatar hiding, menu keyboard / placement, phones (web/skins-a11y.css)
+import "./wccompat.test.js"; // any Web Chat version: 4.19+ class aliases, CDN fallbacks
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

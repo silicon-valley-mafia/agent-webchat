@@ -10,6 +10,10 @@
   <script src="config.js"></script>
   <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/4.19.2/webchat.js"></script>
   <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"><\/script>');</script>
+  <!-- 2026-11-30: the botframework CDN is no longer updated; if neither loaded, the npm build of 4.18.1 from jsDelivr, then unpkg -->
+  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.1/dist/webchat.js"><\/script>');</script>
+  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://unpkg.com/botframework-webchat@4.18.1/dist/webchat.js"><\/script>');</script>
+  <script src="wccompat.js"></script><!-- any Web Chat version: adds 4.17/4.18 class names to 4.19+ elements (wcCompat: false = off) -->
 </head>
 <body>
   <div id="grp">

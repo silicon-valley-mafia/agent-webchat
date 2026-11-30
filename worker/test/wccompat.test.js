@@ -1,0 +1,138 @@
+// Web Chat version compatibility (2026-11-30): web/wccompat.js adds the 4.17 / 4.18 class names to 4.19+ CSS-module
+// elements, and the page has fallbacks for every CDN build. Imported from pin.test.js (CI list in worker.yml unchanged).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const web = (f) => fs.readFileSync(new URL("../../web/" + f, import.meta.url), "utf8");
+
+// tiny DOM: elements with a class attribute, classList, children, querySelectorAll on the two selectors we use
+function el(cls, kids = []) {
+  const e = {
+    nodeType: 1, children: kids, attrs: { class: cls },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    querySelectorAll() {
+      const out = []; const walk = (n) => { for (const c of n.children) { const t = (c.attrs.class || "").split(/\s+/); if (t.some((x) => /^w.*_/.test(x))) out.push(c); walk(c); } }; walk(this);
+      return out;
+    },
+    querySelector(q) {
+      const m = /^\.([\w-]+)$/.exec(q); if (!m) return null;
+      let hit = null; const walk = (n) => { for (const c of n.children) { if (!hit && (c.attrs.class || "").split(/\s+/).includes(m[1])) hit = c; walk(c); } }; walk(this);
+      return hit;
+    },
+  };
+  e.classList = { add: (c) => { const t = (e.attrs.class || "").split(/\s+/).filter(Boolean); if (!t.includes(c)) t.push(c); e.attrs.class = t.join(" "); } };
+  return e;
+}
+const has = (e, c) => (e.attrs.class || "").split(/\s+/).includes(c);
+
+function boot({ cfg = {}, root, WebChat, metas = {} } = {}) {
+  const observers = [];
+  const html = el("", root ? [root] : []);
+  const document = {
+    documentElement: html,
+    querySelector: (q) => {
+      const m = /meta\[name="([^"]+)"\]/.exec(q);
+      if (m) return metas[m[1]] ? { getAttribute: () => metas[m[1]] } : null;
+      return html.querySelector(q);
+    },
+  };
+  class MO { constructor(cb) { this.cb = cb; observers.push(this); } observe(t, o) { this.target = t; this.opts = o; } }
+  const window = { AGENT_WEBCHAT_CONFIG: cfg, document, MutationObserver: MO, WebChat };
+  const ctx = vm.createContext({ window, Object, String, Array, Date });
+  vm.runInContext(web("wccompat.js"), ctx, { filename: "wccompat.js" });
+  return { window, html, observers, W: window.AgentWC };
+}
+
+test("wccompat: 4.19 CSS-module elements get the old webchat__ names; 4.18 and plain names untouched", () => {
+  const content = el("bubble__content w9x_bubble__content");
+  const bubble = el("bubble w9x_bubble bubble--from-user w9x_bubble--from-user bubble--hide-nub w9x_bubble--hide-nub", [content]);
+  const md = el("render-markdown wQ1-z_render-markdown render-markdown--message-activity wQ1-z_render-markdown--message-activity");
+  const tc = el("text-content wAb_text-content text-content__markdown wAb_text-content__markdown");
+  const st = el("activity-status wS_activity-status");
+  const sl = el("stacked-layout wL_stacked-layout stacked-layout--from-user wL_stacked-layout--from-user", [bubble]);
+  const old = el("webchat__bubble webchat__bubble--from-user css-1abc");
+  const agentHtml = el("bubble"); // an agent's own HTML: no hashed partner -> never touched
+  const other = el("carousel-filmstrip wC_carousel-filmstrip"); // not a family we use
+  const underscored = el("bubble wA_b-9_bubble"); // a hash that itself contains "_"
+  const root = el("webchat", [sl, md, tc, st, old, agentHtml, other, underscored]);
+  const { html, observers, W } = boot({ root, WebChat: { version: "4.19.2" } });
+  for (const c of ["webchat__bubble", "webchat__bubble--from-user", "webchat__bubble--hide-nub"]) assert.ok(has(bubble, c), c);
+  assert.ok(has(content, "webchat__bubble__content"));
+  assert.ok(has(sl, "webchat__stacked-layout") && has(sl, "webchat__stacked-layout--from-user"));
+  assert.ok(has(md, "webchat__render-markdown") && has(md, "webchat__render-markdown--message-activity"));
+  assert.ok(has(tc, "webchat__text-content") && has(tc, "webchat__text-content__markdown"));
+  assert.ok(has(st, "webchat__activity-status"));
+  assert.equal(old.attrs.class, "webchat__bubble webchat__bubble--from-user css-1abc", "4.17 / 4.18 element unchanged");
+  assert.equal(agentHtml.attrs.class, "bubble", "plain name without a hashed partner is left alone");
+  assert.equal(other.attrs.class, "carousel-filmstrip wC_carousel-filmstrip", "families we don't use are left alone");
+  assert.ok(has(underscored, "webchat__bubble"), "hash with an underscore");
+  assert.equal(W.fix({ nodeType: 3 }), 0, "text nodes ignored");
+  assert.equal(W.scan({ nodeType: 3 }), 0, "text nodes ignored by scan");
+  assert.equal(html.attrs["data-wc-classes"], "modules");
+  assert.equal(html.attrs["data-wc-version"], "4.19.2");
+  // observer: whole page, class attribute changes too (React rewrites className on re-render)
+  assert.equal(observers.length, 1);
+  assert.deepEqual([...observers[0].opts.attributeFilter], ["class"]);
+  assert.equal(observers[0].opts.subtree, true);
+  assert.equal(observers[0].opts.childList, true);
+  // React re-render strips our name -> put back; a second pass adds nothing (no loop)
+  bubble.attrs.class = "bubble w9x_bubble";
+  observers[0].cb([{ type: "attributes", target: bubble }]);
+  assert.ok(has(bubble, "webchat__bubble"));
+  assert.equal(W.fix(bubble), 0, "idempotent");
+  // new message added later
+  const later = el("bubble wZ_bubble");
+  observers[0].cb([{ type: "childList", addedNodes: [el("x", [later])] }]);
+  assert.ok(has(later, "webchat__bubble"));
+  assert.equal(W.info().classes, "modules");
+});
+
+test("wccompat: version from WebChat.version or the meta tags; prefixed builds reported as such; off switch", () => {
+  const a = boot({ metas: { "botframework-webchat": "build-tool=esbuild; version=4.19.1; variant=full" } });
+  assert.equal(a.W.info().version, "4.19.1");
+  const b = boot({ metas: { "botframework-webchat:version": "4.18.1" }, root: el("webchat", [el("webchat__bubble css-9")]) });
+  const i = b.W.info();
+  assert.equal(i.version, "4.18.1");
+  assert.equal(i.classes, "prefixed");
+  assert.equal(b.html.attrs["data-wc-classes"], "prefixed");
+  const off = boot({ cfg: { wcCompat: false }, root: el("x", [el("bubble w1_bubble")]) });
+  assert.equal(off.observers.length, 0, "wcCompat: false -> no observer");
+  assert.equal(off.W.info().on, false);
+});
+
+test("wccompat: every webchat__ class our code uses is either aliased for 4.19 or still prefixed in 4.19", () => {
+  const W = boot({}).W;
+  // still webchat__-prefixed in 4.19.2 (BasicTranscript ActivityRow, SendBox, SendButton, SuggestedActions, drop zone)
+  const STILL = ["basic-transcript", "send-box", "send-button", "send-box-text-box", "suggested-action", "suggested-actions", "drop-zone"];
+  const files = fs.readdirSync(new URL("../../web/", import.meta.url)).filter((f) => /\.(css|js|html)$/.test(f) && f !== "wccompat.js");
+  const bad = new Set();
+  let seen = 0;
+  for (const f of files) {
+    for (const m of web(f).matchAll(/webchat__([a-z][\w-]*)/g)) {
+      seen++;
+      const local = m[1].replace(/[-_]+$/, "");
+      const block = local.split(/__|--/)[0];
+      if (!W.wanted(local) && !STILL.includes(block)) bad.add(f + ": webchat__" + local);
+    }
+  }
+  assert.ok(seen > 100, "found the page's Web Chat selectors: " + seen);
+  assert.deepEqual([...bad], [], "a class 4.19 renamed but wccompat.js does not alias - add its block to BLOCKS");
+});
+
+test("pages: Web Chat fallbacks for every CDN build, then wccompat.js, on index.html and group.html", () => {
+  for (const page of ["index.html", "group.html"]) {
+    const h = web(page);
+    const at = (s) => h.indexOf(s);
+    const pinned = at("botframework-webchat/4.19.2/webchat.js");
+    const latest = at("botframework-webchat/latest/webchat.js");
+    const jsd = at("cdn.jsdelivr.net/npm/botframework-webchat@4.18.1/dist/webchat.js");
+    const unp = at("unpkg.com/botframework-webchat@4.18.1/dist/webchat.js");
+    const compat = at('src="wccompat.js"');
+    assert.ok(pinned > 0 && pinned < latest && latest < jsd && jsd < unp && unp < compat, page + ": pinned -> latest -> jsDelivr -> unpkg -> wccompat");
+    assert.ok(compat < at("</head>"), page + ": wccompat.js in <head>, before any page script");
+    assert.equal(h.split("window.WebChat || document.write(").length - 1, 3, page + ": three fallbacks, each only if the previous failed");
+  }
+});

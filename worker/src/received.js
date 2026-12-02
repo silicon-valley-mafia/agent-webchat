@@ -98,7 +98,7 @@ export function toBase64(u8) {
     const v = (u8[full] << 16) | (u8[full + 1] << 8);
     out[k++] = ALPHA[v >> 18]; out[k++] = ALPHA[(v >> 12) & 63]; out[k++] = ALPHA[(v >> 6) & 63]; out[k++] = 61;
   }
-  return new TextDecoder("latin1").decode(out);
+  return new TextDecoder().decode(out); // base64 is pure ASCII, so UTF-8 (the only encoding every runtime has) is exact
 }
 
 async function sha256Hex(u8) {

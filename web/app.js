@@ -244,6 +244,9 @@
   function getLogged(conversationId) { return loggedMap()[conversationId] || 0; }
   function setLogged(conversationId, n) {
     var m = loggedMap();
+    // Re-insert so key order = least recently saved first; the trim below then drops idle chats, never the active
+    // one (a forgotten count means since=0: every message re-checked and the agent's files saved again).
+    delete m[conversationId];
     m[conversationId] = n;
     var keys = Object.keys(m);
     if (keys.length > 100) keys.slice(0, keys.length - 100).forEach(function (k) { delete m[k]; });
@@ -274,8 +277,9 @@
     }).catch(function () { s.dirty = true; setLogState("Not saved"); })
       .then(function (j) {
         s.saving = null;
-        // more pages to write, or new messages arrived while saving: go again (not after errors)
-        if (s.dirty && j && j.logged && current === s) scheduleLog(s, 300);
+        // more pages to write, or new messages arrived while saving: go again (not after errors). "empty" counts too:
+        // the first message can land while a save of the still-empty chat is in flight.
+        if (s.dirty && j && (j.logged || j.reason === "empty") && current === s) scheduleLog(s, 300);
       });
     s.saving = p;
     return p;
@@ -762,7 +766,8 @@
   function clearedAt(s) { return (s && s.conversationId && jsonGet(localStorage, K.cleared, {})[s.conversationId]) || 0; }
   function setCleared(s, ts) {
     var m = jsonGet(localStorage, K.cleared, {});
-    if (ts) m[s.conversationId] = ts; else delete m[s.conversationId];
+    delete m[s.conversationId]; // re-insert: oldest-first order, so the trim drops idle chats, not one cleared again today
+    if (ts) m[s.conversationId] = ts;
     var keys = Object.keys(m);
     if (keys.length > 100) keys.slice(0, keys.length - 100).forEach(function (k) { delete m[k]; });
     localStorage.setItem(K.cleared, JSON.stringify(m));

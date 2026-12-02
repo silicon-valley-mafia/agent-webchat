@@ -190,3 +190,4 @@ test("agentErrorHint: new error reply → notice with the code + New chat button
   ctx.el.notice.children[0].fn();
   assert.equal(log.newChat, true);
 });
+import "./draftapp.test.js"; // drafts, sign-in errors, Continue this chat

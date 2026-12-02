@@ -45,6 +45,7 @@ import { ownershipOn, ownerId, recordOwner, checkOwner, oldLogRepos } from "./ow
 import { addThinking, thinkingFiles, thinkingInTranscript } from "./reasoning.js"; // TODO #3 part 3
 import { historyPaged, pagedHistory } from "./historypage.js"; // TODO #29 (paged History)
 import { saveAgentFiles, budgetNeed, agentFileMaxBytes, cleanLink } from "./received.js"; // TODO-6 #87
+import { routeNotes, routeLine, unconfirmedTurns } from "./routecheck.js"; // TODO-6 #89 follow-up
 export * from "./artifacts.js";
 export { ownershipOn, ownerId, ownerPath, recordOwner, readOwner, checkOwner, _resetOwnerCache, oldLogRepos } from "./owners.js";
 
@@ -329,13 +330,15 @@ export function agentNote(agent, activities, offsetMin) {
 }
 
 /** NNNN-HHMMSS-user|agent.md for the index-th message (1-based). */
-export function messageFile(a, index, offsetMin, person, infos) {
+export function messageFile(a, index, offsetMin, person, infos, routeNote) {
   const p = localParts(a.timestamp || a.localTimestamp, offsetMin);
   const user = isUser(a);
   const out = ["### " + (user ? "🧑 " + ((person && person.name) || "You") : "🤖 " + ((a.from && a.from.name) || "Agent")) + " · " + p.time, ""];
   if (a.text) out.push(a.text, "");
   else if (clickLabel(a)) out.push(clickLabel(a), "");
   (a.attachments || []).forEach((att, k) => out.push(describeAttachment(att, infos && infos[k]), ""));
+  const rl = user ? "" : routeLine(routeNote); // TODO-6 #89: relayed reply without "answered-by … | routed: yes"
+  if (rl) out.push(rl, "");
   const sa = a.suggestedActions && a.suggestedActions.actions;
   if (sa && sa.length) out.push("> Suggested: " + sa.map((x) => x.title || x.value).join(" · "), "");
   return {
@@ -575,6 +578,7 @@ async function handleLog(env, origin, person, body) {
   }
   // TODO-6 #87: an agent's files are saved to the artifacts pool first, so the message file can name them.
   const files = { encodedLeft: agentFileMaxBytes(env), picked: false, saved: 0, savedFiles: [], notSaved: [] };
+  const route = routeNotes(msgs, isUser, env.LOG_AGENT_ID); // TODO-6 #89 follow-up (read-only; own-id routes skipped)
   for (let i = since; i < msgs.length; i++) {
     let infos;
     if (!isUser(msgs[i])) {
@@ -587,7 +591,7 @@ async function handleLog(env, origin, person, body) {
         infos = s.infos;
       }
     }
-    const f = messageFile(msgs[i], i + 1, offset, person, infos);
+    const f = messageFile(msgs[i], i + 1, offset, person, infos, route.notes[i]);
     const r = await createOnly(env, folder + "/" + f.name, f.content, label + " #" + (i + 1), budget);
     if (r.error === "budget") break;
     if (r.error) return json({ logged: false, error: r.error, folder, total: done }, 502, origin);
@@ -604,6 +608,8 @@ async function handleLog(env, origin, person, body) {
   }
   const out = { logged: true, folder, written, total: done, more: done < msgs.length };
   if (files.saved || files.notSaved.length) out.agentFiles = { saved: files.saved, savedFiles: files.savedFiles, notSaved: files.notSaved };
+  const unconfirmed = unconfirmedTurns(route.turns, since, done);
+  if (unconfirmed.length) out.routeCheck = { unconfirmed: unconfirmed.slice(0, 10) };
   if (c.meta && c.meta.complete === false) out.partial = true; // hit DL_MAX_PAGES: newest messages may be missing
   return json(out, 200, origin);
 }

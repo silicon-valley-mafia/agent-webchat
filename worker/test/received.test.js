@@ -274,3 +274,11 @@ test("/log route check: own-id route skipped for the chat's agent (LOG_AGENT_ID,
   j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), { ...env, LOG_AGENT_ID: "conductor" })).json();
   assert.deepEqual(j.routeCheck, { unconfirmed: [{ message: 1, route: "spark", replies: 1 }] }, "another agent: checked");
 });
+
+test("#87 part 3: an inline data: file over the cap is marked for the page too", async () => {
+  const b64 = Buffer.from(new Uint8Array(3 * 1048576)).toString("base64");
+  A = acts([{ contentType: "application/zip", name: "inline.zip", contentUrl: "data:application/zip;base64," + b64 }]);
+  mockFetch();
+  const j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
+  assert.deepEqual(j.agentFiles.notSaved.map((x) => [x.name, x.tooBig, x.id, x.k]), [["inline.zip", true, "c|2", 0]]);
+});

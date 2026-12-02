@@ -261,7 +261,7 @@
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (j.logged) {
         setLogged(s.conversationId, j.total);
-        if (j.agentFiles) showAgentFiles(s, j.agentFiles);
+        if (j.agentFiles || j.routeCheck) showLogNotes(s, j);
         if (j.more) { s.dirty = true; setLogState("Saving…"); }
         else setLogState(s.dirty ? "Saving…" : "Saved ✓");
       } else if (j.reason === "logging_disabled") { s.loggingDisabled = true; setLogState(""); }
@@ -281,11 +281,15 @@
     return p;
   }
   // TODO-6 #87 part 2: banner for files the agent sent back (saved copies get links; failures say why).
-  function showAgentFiles(s, agentFiles) {
+  // TODO-6 #89 follow-up: the same banner warns about "[route: …]" messages whose replies never said "answered-by".
+  function showLogNotes(s, j) {
     var R = window.AgentReceived;
-    if (!R || cfg.agentReceivedBanner === false || current !== s) return;
+    if (!R || current !== s) return;
     s.agentFilesSeen = s.agentFilesSeen || {};
-    var m = R.message(R.pick(agentFiles, s.conversationId, s.agentFilesSeen));
+    var m = R.combine([
+      j.agentFiles && cfg.agentReceivedBanner !== false ? R.message(R.pick(j.agentFiles, s.conversationId, s.agentFilesSeen)) : null,
+      j.routeCheck && cfg.routeCheckBanner !== false && R.routeMessage ? R.routeMessage(j.routeCheck, s.conversationId, s.agentFilesSeen) : null
+    ]);
     if (!m) return;
     notice(m.text, m.warn ? null : { autoHideMs: 15000 });
     m.links.forEach(function (l) {

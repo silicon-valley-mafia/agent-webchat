@@ -191,3 +191,4 @@ test("same trim in the 'chat cleared at' markers: clearing an old chat again kee
   assert.equal(ctx.clearedAt(S("c100")), 0);
   assert.equal(Object.keys(JSON.parse(store.agentCleared)).length, 99);
 });
+import "./outgoingapp.test.js"; // outgoing attachments (prepareOutgoing + real files.js), pastedName, agent-error hint

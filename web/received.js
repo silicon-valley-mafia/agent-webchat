@@ -125,7 +125,9 @@
     return {
       text: ms.map(function (m) { return m.text; }).join(" "),
       links: ms.reduce(function (a, m) { return a.concat(m.links || []); }, []),
-      warn: ms.some(function (m) { return m.warn; })
+      warn: ms.some(function (m) { return m.warn; }),
+      // one part that must stay up (e.g. "saving from this page…") keeps the whole banner up
+      autoHide: !ms.some(function (m) { return m.autoHide === false; })
     };
   }
 

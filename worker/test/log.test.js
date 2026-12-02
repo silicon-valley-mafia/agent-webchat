@@ -26,7 +26,7 @@ const ACTS = [
   },
   {
     id: "c|5", type: "message", timestamp: "2026-11-26T20:11:00Z", from: { id: "dl_abc", role: "user" },
-    attachments: [{ contentType: "application/pdf", name: "spec.pdf", contentUrl: "https://dl.example/att/1" }],
+    attachments: [{ contentType: "application/pdf", name: "spec.pdf", contentUrl: "https://dl.example/att/1?t=SECRET-DL-TOKEN" }],
   },
 ];
 
@@ -100,7 +100,8 @@ test("log: file contents are correct and UTF-8 safe", async () => {
   assert.match(t["0002-014009-agent.md"], /^### 🤖 GitHub Agent · 01:40:09\n\nHello! नमस्ते\n/);
   assert.match(t["0002-014009-agent.md"], /adaptive card/);
   assert.match(t["0002-014009-agent.md"], /Suggested: List repos/);
-  assert.match(t["0003-014100-user.md"], /📎 \*\*spec\.pdf\*\* \(application\/pdf\) https:\/\/dl\.example\/att\/1/);
+  assert.match(t["0003-014100-user.md"], /📎 \*\*spec\.pdf\*\* \(application\/pdf\) · link \(expires; access token removed\): https:\/\/dl\.example\/att\/1\n/);
+  assert.ok(!puts.some((p) => p.text.includes("SECRET-DL-TOKEN")), "TODO-6 #87: the Direct Line token never goes to git");
   const all = puts.map((p) => p.text).join("\n");
   assert.ok(!all.includes("typing") && !all.includes("startConversation"));
 });

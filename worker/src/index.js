@@ -44,6 +44,7 @@ import { handleArtifact, handleArtifactPut, artifactsEnabled } from "./artifacts
 import { ownershipOn, ownerId, recordOwner, checkOwner, oldLogRepos } from "./owners.js";
 import { addThinking, thinkingFiles, thinkingInTranscript } from "./reasoning.js"; // TODO #3 part 3
 import { historyPaged, pagedHistory } from "./historypage.js"; // TODO #29 (paged History)
+import { saveAgentFiles, budgetNeed, agentFileMaxBytes, cleanLink } from "./received.js"; // TODO-6 #87
 export * from "./artifacts.js";
 export { ownershipOn, ownerId, ownerPath, recordOwner, readOwner, checkOwner, _resetOwnerCache, oldLogRepos } from "./owners.js";
 
@@ -193,7 +194,11 @@ function isUser(a) {
   return (a.from && a.from.role === "user") || id.startsWith("dl_");
 }
 
-function describeAttachment(att) {
+/**
+ * One attachment line. TODO-6 #87: the Direct Line link is never written with its query ("?t=<token>"); for agent
+ * files `info` says where the Worker saved the file ({saved}) or why it didn't ({notSaved}).
+ */
+export function describeAttachment(att, info) {
   const ct = att.contentType || "unknown";
   if (ct.startsWith("application/vnd.microsoft.card")) {
     let body = "";
@@ -203,8 +208,15 @@ function describeAttachment(att) {
     if (body.length > 3000) body = body.slice(0, 3000) + "...(truncated)";
     return "*(" + ct.replace("application/vnd.microsoft.card.", "") + " card)*\n\n<details><summary>card JSON</summary>\n\n```json\n" + body + "\n```\n</details>";
   }
-  const url = att.contentUrl && !String(att.contentUrl).startsWith("data:") ? " " + att.contentUrl : "";
-  return "📎 **" + (att.name || "file") + "** (" + ct + ")" + url;
+  let line = "📎 **" + (att.name || "file") + "** (" + ct + ")";
+  if (info && info.saved) {
+    const s = info.saved;
+    return line + " — saved to `" + s.repo + "` → `" + s.path + "` (" + s.bytes + " bytes, SHA-256 `" + s.sha256 + "`)";
+  }
+  if (info && info.notSaved) line += " — not saved: " + info.notSaved;
+  const link = cleanLink(att.contentUrl);
+  if (link) line += " · link (expires; access token removed): " + link;
+  return line;
 }
 
 /**
@@ -317,13 +329,13 @@ export function agentNote(agent, activities, offsetMin) {
 }
 
 /** NNNN-HHMMSS-user|agent.md for the index-th message (1-based). */
-export function messageFile(a, index, offsetMin, person) {
+export function messageFile(a, index, offsetMin, person, infos) {
   const p = localParts(a.timestamp || a.localTimestamp, offsetMin);
   const user = isUser(a);
   const out = ["### " + (user ? "🧑 " + ((person && person.name) || "You") : "🤖 " + ((a.from && a.from.name) || "Agent")) + " · " + p.time, ""];
   if (a.text) out.push(a.text, "");
   else if (clickLabel(a)) out.push(clickLabel(a), "");
-  for (const att of a.attachments || []) out.push(describeAttachment(att), "");
+  (a.attachments || []).forEach((att, k) => out.push(describeAttachment(att, infos && infos[k]), ""));
   const sa = a.suggestedActions && a.suggestedActions.actions;
   if (sa && sa.length) out.push("> Suggested: " + sa.map((x) => x.title || x.value).join(" · "), "");
   return {
@@ -561,15 +573,33 @@ async function handleLog(env, origin, person, body) {
     // Name the agent folder once (422 = already there). Best effort: a failure here never blocks the transcript.
     if (agent) await createOnly(env, "logs/" + num + "/AGENT.md", agentNote(agent, c.acts, offset), "log: logs/" + num + "/ = " + (agent.id || "agent"), budget);
   }
+  // TODO-6 #87: an agent's files are saved to the artifacts pool first, so the message file can name them.
+  const files = { encodedLeft: agentFileMaxBytes(env), picked: false, saved: 0, notSaved: [] };
   for (let i = since; i < msgs.length; i++) {
-    const f = messageFile(msgs[i], i + 1, offset, person);
+    let infos;
+    if (!isUser(msgs[i])) {
+      const need = budgetNeed(env, msgs[i], files);
+      if (need && budget.left < need + 1) break; // + the message file itself; next /log call continues here
+      if (need) {
+        const s = await saveAgentFiles(env, msgs[i], i + 1, folder, label, budget, files);
+        if (s.defer) break;
+        if (s.error) return json({ logged: false, error: s.error, folder, total: done }, 502, origin);
+        infos = s.infos;
+      }
+    }
+    const f = messageFile(msgs[i], i + 1, offset, person, infos);
     const r = await createOnly(env, folder + "/" + f.name, f.content, label + " #" + (i + 1), budget);
     if (r.error === "budget") break;
     if (r.error) return json({ logged: false, error: r.error, folder, total: done }, 502, origin);
     if (r.created) written++;
     done = i + 1;
+    (infos || []).forEach((x, k) => {
+      if (x && x.saved) files.saved++;
+      else if (x && x.notSaved) files.notSaved.push({ message: i + 1, name: String((msgs[i].attachments[k] || {}).name || "file").slice(0, 120), reason: x.notSaved });
+    });
   }
   const out = { logged: true, folder, written, total: done, more: done < msgs.length };
+  if (files.saved || files.notSaved.length) out.agentFiles = { saved: files.saved, notSaved: files.notSaved };
   if (c.meta && c.meta.complete === false) out.partial = true; // hit DL_MAX_PAGES: newest messages may be missing
   return json(out, 200, origin);
 }

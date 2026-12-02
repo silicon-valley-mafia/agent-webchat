@@ -204,7 +204,7 @@ export async function saveAgentFiles(env, msg, index, folder, label, budget, sta
     if (url.startsWith("data:")) {
       bytes = dataUriBytes(url);
       if (!bytes) { infos[k] = { notSaved: "inline data could not be read" }; continue; }
-      if (bytes.length > max) { infos[k] = { notSaved: "file is " + fmtMB(bytes.length) + ", over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)" }; continue; }
+      if (bytes.length > max) { infos[k] = { notSaved: "file is " + fmtMB(bytes.length) + ", over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)", tooBig: true }; continue; }
     } else {
       if (!hostAllowed(env, url)) {
         let host = "";
@@ -228,11 +228,11 @@ export async function saveAgentFiles(env, msg, index, folder, label, budget, sta
       const len = parseInt(res.headers.get("Content-Length") || "", 10);
       if (len > max) {
         try { await res.body.cancel(); } catch (e) {}
-        infos[k] = { notSaved: "file is " + fmtMB(len) + ", over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)" };
+        infos[k] = { notSaved: "file is " + fmtMB(len) + ", over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)", tooBig: true };
         continue;
       }
       bytes = await readCapped(res, max);
-      if (!bytes) { infos[k] = { notSaved: "file is over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)" }; continue; }
+      if (!bytes) { infos[k] = { notSaved: "file is over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)", tooBig: true }; continue; }
     }
     // CPU: encode at most `max` bytes per /log call; a file that doesn't fit waits for the next call
     if (bytes.length > state.encodedLeft && state.encodedLeft < max) return { defer: true };

@@ -62,3 +62,6 @@ test("manifest: an agent file saved by the page says so", () => {
   const u = manifestText(person, "Conv-1", "20261203-040000-abcd", "webchat-uploads/x", f);
   assert.match(u, /\| Uploaded by \| Deepesh \|/);
 });
+
+// the app.js glue tests run with this file (CI list in worker.yml unchanged, runbook 10 §B.4)
+import "./rescue87app.test.js";

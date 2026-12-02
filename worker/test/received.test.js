@@ -143,6 +143,8 @@ test("an expired link / a disallowed host / a too-big file -> 'not saved' with r
   const j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
   assert.equal(j.agentFiles.saved, 0);
   assert.deepEqual(j.agentFiles.notSaved.map((x) => x.name), ["old.pdf", "elsewhere.pdf", "big.zip"]);
+  // #87 part 3: only the over-the-cap file is marked for the page to save, with where to find it in the chat
+  assert.deepEqual(j.agentFiles.notSaved.map((x) => [x.tooBig || false, x.id, x.k]), [[false, undefined, undefined], [false, undefined, undefined], [true, "c|2", 2]]);
   const t = text(puts.find((p) => p.path === FOLDER + "/0002-014009-agent.md"));
   assert.match(t, /old\.pdf.*not saved: download failed \(HTTP 403; the link may have expired\) · link \(expires; access token removed\): https:\/\/directline\.botframework\.com\/attachments\/Conv-87-in\/gone\/0\n/);
   assert.match(t, /elsewhere\.pdf.*not saved: link host evil\.example is not on the allowed list/);
@@ -271,4 +273,12 @@ test("/log route check: own-id route skipped for the chat's agent (LOG_AGENT_ID,
   mockFetch();
   j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), { ...env, LOG_AGENT_ID: "conductor" })).json();
   assert.deepEqual(j.routeCheck, { unconfirmed: [{ message: 1, route: "spark", replies: 1 }] }, "another agent: checked");
+});
+
+test("#87 part 3: an inline data: file over the cap is marked for the page too", async () => {
+  const b64 = Buffer.from(new Uint8Array(3 * 1048576)).toString("base64");
+  A = acts([{ contentType: "application/zip", name: "inline.zip", contentUrl: "data:application/zip;base64," + b64 }]);
+  mockFetch();
+  const j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
+  assert.deepEqual(j.agentFiles.notSaved.map((x) => [x.name, x.tooBig, x.id, x.k]), [["inline.zip", true, "c|2", 0]]);
 });

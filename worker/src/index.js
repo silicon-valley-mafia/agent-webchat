@@ -603,7 +603,12 @@ async function handleLog(env, origin, person, body) {
         files.saved++;
         // #87 part 2: the page links to the copies (capped so the reply stays small)
         if (files.savedFiles.length < 20) files.savedFiles.push({ message: i + 1, name, repo: x.saved.repo, path: x.saved.path, bytes: x.saved.bytes });
-      } else if (x && x.notSaved && files.notSaved.length < 20) files.notSaved.push({ message: i + 1, name, reason: x.notSaved });
+      } else if (x && x.notSaved && files.notSaved.length < 20) {
+        const ns = { message: i + 1, name, reason: x.notSaved };
+        // #87 part 3: over the cap → the page may save it through /artifact (it finds the file by activity id + index)
+        if (x.tooBig) Object.assign(ns, { tooBig: true, id: String(msgs[i].id || "").slice(0, 200), k });
+        files.notSaved.push(ns);
+      }
     });
   }
   const out = { logged: true, folder, written, total: done, more: done < msgs.length };

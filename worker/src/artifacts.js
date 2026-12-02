@@ -92,7 +92,7 @@ export function manifestText(person, conversationId, uploadId, folder, f) {
     "",
     "| | |",
     "|---|---|",
-    "| Uploaded by | " + person.name + " |",
+    f.source === "agent" ? "| Source | **sent by the agent**, saved by " + person.name + "'s web page (over the Worker's agentFilesMaxMB) |" : "| Uploaded by | " + person.name + " |",
     "| Conversation ID | `" + conversationId + "` |",
     "| Upload ID | `" + uploadId + "` |",
     "| Original name | `" + String(f.name).replace(/`/g, "'") + "` |",
@@ -162,6 +162,7 @@ export async function handleArtifact(env, origin, person, body) {
       size,
       sha256: HEX64.test(body.sha256) ? body.sha256 : "",
       parts: clean,
+      source: body.source === "agent" ? "agent" : "", // #87 part 3
     });
     const repo = resolvePoolRepo(env, typeof body.repo === "string" ? body.repo : ""); // TODO #70: the repo begin chose
     if (!repo) return json({ error: "bad_repo" }, 400, origin);

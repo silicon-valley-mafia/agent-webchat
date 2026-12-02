@@ -330,8 +330,9 @@
           queueArtifact(s, f, a, true);
         });
       }).catch(function (e) {
-        var msg = String((e && e.message) || e);
-        fail(/Failed to fetch|NetworkError|Load failed/i.test(msg) ? "the browser blocked downloading it from the chat link" : msg);
+        // fetch() itself rejects with a TypeError when the browser blocks the request (CORS / network); our own
+        // "download failed (HTTP n)" is a plain Error. (Checking the text matched "download failed" as "Load failed".)
+        fail(e && e.name === "TypeError" ? "the browser blocked downloading it from the chat link" : String((e && e.message) || e));
       });
     });
   }

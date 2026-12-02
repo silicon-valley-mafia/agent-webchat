@@ -574,7 +574,7 @@ async function handleLog(env, origin, person, body) {
     if (agent) await createOnly(env, "logs/" + num + "/AGENT.md", agentNote(agent, c.acts, offset), "log: logs/" + num + "/ = " + (agent.id || "agent"), budget);
   }
   // TODO-6 #87: an agent's files are saved to the artifacts pool first, so the message file can name them.
-  const files = { encodedLeft: agentFileMaxBytes(env), picked: false, saved: 0, notSaved: [] };
+  const files = { encodedLeft: agentFileMaxBytes(env), picked: false, saved: 0, savedFiles: [], notSaved: [] };
   for (let i = since; i < msgs.length; i++) {
     let infos;
     if (!isUser(msgs[i])) {
@@ -594,12 +594,16 @@ async function handleLog(env, origin, person, body) {
     if (r.created) written++;
     done = i + 1;
     (infos || []).forEach((x, k) => {
-      if (x && x.saved) files.saved++;
-      else if (x && x.notSaved) files.notSaved.push({ message: i + 1, name: String((msgs[i].attachments[k] || {}).name || "file").slice(0, 120), reason: x.notSaved });
+      const name = String((msgs[i].attachments[k] || {}).name || "file").slice(0, 120);
+      if (x && x.saved) {
+        files.saved++;
+        // #87 part 2: the page links to the copies (capped so the reply stays small)
+        if (files.savedFiles.length < 20) files.savedFiles.push({ message: i + 1, name, repo: x.saved.repo, path: x.saved.path, bytes: x.saved.bytes });
+      } else if (x && x.notSaved && files.notSaved.length < 20) files.notSaved.push({ message: i + 1, name, reason: x.notSaved });
     });
   }
   const out = { logged: true, folder, written, total: done, more: done < msgs.length };
-  if (files.saved || files.notSaved.length) out.agentFiles = { saved: files.saved, notSaved: files.notSaved };
+  if (files.saved || files.notSaved.length) out.agentFiles = { saved: files.saved, savedFiles: files.savedFiles, notSaved: files.notSaved };
   if (c.meta && c.meta.complete === false) out.partial = true; // hit DL_MAX_PAGES: newest messages may be missing
   return json(out, 200, origin);
 }

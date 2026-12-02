@@ -257,3 +257,18 @@ test("/log route check: a confirmed relay writes no line and reports nothing", a
   assert.equal(j.routeCheck, undefined);
   assert.ok(puts.every((p) => !/Route check/.test(text(p))));
 });
+
+test("/log route check: own-id route skipped for the chat's agent (LOG_AGENT_ID, set per request by main.js)", async () => {
+  A = [
+    { id: "c|1", type: "message", text: "[route: spark]\nq", timestamp: "2026-11-26T20:10:05Z", from: { id: "dl_abc", role: "user" } },
+    { id: "c|2", type: "message", text: "Sure.", timestamp: "2026-11-26T20:10:09Z", from: { id: "bot1", name: "SPARK", role: "bot" } },
+    { id: "c|3", type: "message", text: "ok", timestamp: "2026-11-26T20:11:00Z", from: { id: "dl_abc", role: "user" } },
+  ];
+  mockFetch();
+  let j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), { ...env, LOG_AGENT_ID: "spark" })).json();
+  assert.equal(j.routeCheck, undefined);
+  assert.ok(puts.every((p) => !/Route check/.test(text(p))));
+  mockFetch();
+  j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), { ...env, LOG_AGENT_ID: "conductor" })).json();
+  assert.deepEqual(j.routeCheck, { unconfirmed: [{ message: 1, route: "spark", replies: 1 }] }, "another agent: checked");
+});

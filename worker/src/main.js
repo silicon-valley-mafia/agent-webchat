@@ -188,6 +188,7 @@ export async function configEnv(env, cfg, code) {
   if (d.repos && d.repos.artifactsPool) out.ARTIFACT_POOL = d.repos.artifactsPool.join(","); // TODO #70
   if (d.repos && d.repos.artifactsMaxMB) out.ARTIFACT_POOL_MAX_MB = String(d.repos.artifactsMaxMB);
   if (d.repos && d.repos.artifactsWarnMB) out.ARTIFACT_POOL_WARN_MB = String(d.repos.artifactsWarnMB);
+  if (d.repos && d.repos.agentFilesMaxMB !== undefined) out.AGENT_FILE_MAX_MB = String(d.repos.agentFilesMaxMB); // TODO-6 #87
   if (d.repos && d.repos.oldLogs) out.LOG_REPOS_OLD = d.repos.oldLogs.join(","); // #52 part 2: read only
   const hashed = Object.entries(d.people).filter(([, e]) => e.codeHash);
   if (code && hashed.length && env.OWNER_PEPPER && !(await identify(env, code))) {

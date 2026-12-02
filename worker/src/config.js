@@ -115,6 +115,11 @@ function normRepos(raw) {
       out.artifactsPool = pool;
     }
   }
+  // TODO-6 #87: largest file an agent sends that the Worker saves (MB, 0 = off, at most 25)
+  if (raw.agentFilesMaxMB !== undefined) {
+    const n = Number(raw.agentFilesMaxMB);
+    if (Number.isFinite(n) && n >= 0 && n <= 25) out.agentFilesMaxMB = n;
+  }
   for (const k of ["artifactsMaxMB", "artifactsWarnMB"]) {
     const n = Number(raw[k]);
     if (Number.isInteger(n) && n >= 50 && n <= 100000) out[k] = n;

@@ -104,3 +104,4 @@ test("routeCheckBanner false hides only the route part", () => {
   ctx.showLogNotes(s, { routeCheck: { unconfirmed: [{ message: 3, route: "coach", replies: 1 }] } });
   assert.equal(log.notices.length, 0);
 });
+import "./savelogapp.test.js"; // chat-log glue (saveLog/setLogged) run in node:vm

@@ -48,6 +48,8 @@ test("separator drift: | — – ; , or a line break, markdown around it", () =>
   }
   assert.equal(note1(BODY + "\n\n*answered-by: **Studio-VLSI Internship Coach** | routed: yes*").ok, true);
   assert.equal(note1(BODY + "\n\n`answered-by: Studio-VLSI Internship Coach | routed: yes`").ok, true);
+  assert.equal(note1(BODY + "\n\nAnswered by: Studio-VLSI Internship Coach | routed: yes").ok, true, "space instead of hyphen");
+  assert.equal(note1(BODY + "\n\nanswered-by: Studio-VLSI Internship Coach\nrouted: yes\n\nFor page-cited answers open the Coach directly.\n\n(citation missing)").ok, true, "two-line trailer + two note lines after it");
 });
 
 test("last-line rule: quoted strings in the body neither confirm nor fail", () => {
@@ -57,6 +59,9 @@ test("last-line rule: quoted strings in the body neither confirm nor fail", () =
   assert.equal(n.failed, false);
   assert.match(routeLine(n), /⚠ Route check/);
   assert.equal(note1(quoting + "\n\nanswered-by: Studio-VLSI Internship Coach | routed: yes").ok, true);
+  // a quoted trailer on its own line far above the end doesn't count either
+  assert.equal(note1("answered-by: X | routed: yes\n\na\n\nb\n\nc\n\nd\n\nSkipped: x").ok, false);
+  assert.equal(note1("Earlier I said routing failed: no.\n\nStill my own answer.").failed, false);
 });
 
 test("honest failures: 'routing failed: …' + `routed: failed`, or 'Unknown route target'", () => {
@@ -92,6 +97,9 @@ test("Coach footer hint: confirmed coach turn without 'Skipped:' gets ℹ; other
 test("adaptive card: its last visible text is the tail", () => {
   const card = A("", { attachments: [{ contentType: "application/vnd.microsoft.card.adaptive", content: { body: [{ type: "TextBlock", text: BODY }, { type: "TextBlock", text: "answered-by: Studio-VLSI Internship Coach | routed: yes" }] } }] });
   assert.equal(routeNotes([U("[route: coach]\nq"), card], isUser).notes[1].ok, true);
+  const buttons = { type: "Action.ShowCard", title: "x", card: { body: [{ type: "TextBlock", text: "more detail" }] } };
+  const withButtons = A("", { attachments: [{ contentType: "application/vnd.microsoft.card.adaptive", content: { body: [{ type: "TextBlock", text: OK }], actions: [buttons, buttons, buttons, buttons, buttons] } }] });
+  assert.equal(routeNotes([U("[route: coach]\nq"), withButtons], isUser).notes[1].ok, true, "button titles don't push the trailer out");
 });
 
 test("untagged turns are ignored; a tagged turn with no reply yet is not reported", () => {

@@ -8,11 +8,12 @@
  *
  * READ-ONLY: never changes what an agent receives. For each agent reply in a routed turn (user message starting with
  * the tag, up to the user's next message) it decides:
- *   ok      the LAST lines carry "answered-by: … <sep> routed: yes" (sep = | — – ; , or a line break; markdown ok).
- *           Only the end counts: a relayed Coach answer that QUOTES these strings in its body must not confirm.
+ *   ok      one of the LAST 4 lines STARTS with "answered-by: … <sep> routed: yes" (sep = | — – ; , or a line break;
+ *           "answered by" and markdown ok). Line start + end only: a relayed Coach answer that QUOTES these strings
+ *           in its body must not confirm.
  *   failed  the last lines say "routing failed", `routed: failed` or "Unknown route target" (honest, not silent).
  *   else    "⚠ Route check" line in the message file, or "interim reply" when a reply in the same turn confirmed.
- * Turns routed to the agent's own id are skipped. Coach turns confirmed without the Coach's "Skipped:" footer (the
+ * Turns routed to the agent's own id are skipped (LOG_AGENT_ID is set per request by main.js from the chat's agent). Coach turns confirmed without the Coach's "Skipped:" footer (the
  * Coach adds it when another agent calls it) get a soft ℹ hint. The /log answer lists closed, unconfirmed turns
  * (routeCheck) so the page can show a banner once.
  */
@@ -20,26 +21,33 @@
 /** "[route: coach]" at the very start of the user's text (same id rule as the AGENTS registry). */
 export const ROUTE_RE = /^\s*\[route:\s*([a-z0-9][a-z0-9_-]{0,31})\s*\]/i;
 const M = "[\\s*_`]*"; // markdown emphasis / code marks around the parts
-export const ANSWERED_RE = new RegExp("answered-by:?" + M + "[^\\n|—–;]{1,120}?" + M + "(?:[|—–;,]|\\n)" + M + "routed:?" + M + "yes\\b", "i");
-export const FAILED_RE = new RegExp("routing failed|routed:?" + M + "failed|unknown route target", "i");
+const L = "(?:^|\\n)[\\s*_`>]*"; // must START a line: a string quoted inside a sentence never counts
+export const ANSWERED_RE = new RegExp(L + "answered[- ]by:?" + M + "[^\\n|—–;]{1,120}?" + M + "(?:[|—–;,]|\\n)" + M + "routed:?" + M + "yes\\b", "i");
+export const FAILED_RE = new RegExp(L + "(?:routing failed|routed:?" + M + "failed|unknown route target)", "i");
 const FOOTER_RE = /(^|\n)[\s*_>`]*skipped\s*:/i;
 
 const MAX_SCAN = 20000;
-const TAIL_LINES = 3; // trailer = last non-empty line; the separator may be a line break; failure text + `routed: failed`
+// trailer = last non-empty line; the separator may be a line break; "routing failed: <reason>" + `routed: failed`;
+// room for the "For page-cited answers open the Coach directly." note if an agent puts it after the trailer
+const TAIL_LINES = 4;
 
 export function routeOf(text) {
   const m = ROUTE_RE.exec(String(text || ""));
   return m ? m[1].toLowerCase() : "";
 }
 
-/** Every "text" string in an adaptive card (in order), so a card's last lines are its visible last lines. */
+/**
+ * Every "text" string in an adaptive card's body (in order), so a card's last lines are its visible last lines.
+ * Button rows ("actions") are skipped: they come after the body and would push the trailer out of the window.
+ */
 function cardTexts(node, out, depth) {
   if (!node || depth > 12 || out.length > 400) return;
   if (Array.isArray(node)) { for (const x of node) cardTexts(x, out, depth + 1); return; }
   if (typeof node !== "object") return;
   for (const k of Object.keys(node)) {
+    if (k === "actions" || k === "selectAction") continue;
     const v = node[k];
-    if ((k === "text" || k === "title") && typeof v === "string") out.push(v);
+    if (k === "text" && typeof v === "string") out.push(v);
     else if (v && typeof v === "object") cardTexts(v, out, depth + 1);
   }
 }

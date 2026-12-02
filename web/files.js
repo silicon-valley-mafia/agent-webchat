@@ -299,7 +299,7 @@
         return fetch(ctx.base + "/artifact", {
           method: "POST",
           headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" },
-          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: wholeOk ? whole.hex() : "", parts: results, attempt: art.attempt || 0, repo: art.repo || "" })
+          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: wholeOk ? whole.hex() : "", parts: results, attempt: art.attempt || 0, repo: art.repo || "", source: art.source || "" })
         }).then(function (r) { return r.ok; }, function () { return false; });
       })
       .then(function (manifestOk) {

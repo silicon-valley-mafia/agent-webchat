@@ -113,9 +113,16 @@ test("/log saves an agent's file to the artifacts repo and names it in the messa
   mockFetch();
   const j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
   assert.equal(j.logged, true);
-  assert.deepEqual(j.agentFiles, { saved: 1, notSaved: [] });
+  assert.equal(j.agentFiles.saved, 1);
+  assert.deepEqual(j.agentFiles.notSaved, []);
   const file = puts.find((p) => p.repo === ART);
   assert.equal(file.path, "webchat-received/2026-11-27/0140-deepesh--Conv-87-in/0002-1-Report for Prof.docx");
+  // #87 part 2: the reply lists the copy so the page can link to it
+  const sf = j.agentFiles.savedFiles;
+  assert.equal(sf.length, 1);
+  assert.deepEqual({ ...sf[0], bytes: undefined }, { message: 2, name: "Report for Prof.docx", repo: sf[0].repo, path: file.path, bytes: undefined });
+  assert.ok(String(sf[0].repo).endsWith(String(ART).split("/").pop()));
+  assert.ok(sf[0].bytes > 0);
   assert.deepEqual(bytesOf(file), DOCX, "exact bytes");
   const msg = puts.find((p) => p.path === FOLDER + "/0002-014009-agent.md");
   const t = text(msg);

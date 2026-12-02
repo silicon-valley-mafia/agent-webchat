@@ -286,12 +286,16 @@
     var R = window.AgentReceived;
     if (!R || current !== s) return;
     s.agentFilesSeen = s.agentFilesSeen || {};
+    var picked = j.agentFiles ? R.pick(j.agentFiles, s.conversationId, s.agentFilesSeen) : null;
+    var rescue = picked && R.rescueList && cfg.agentFileRescue !== false && cfg.saveAttachments !== false ? R.rescueList(picked) : [];
+    if (picked) picked.rescue = rescue.length > 0 && rescue.length === picked.notSaved.length;
+    if (rescue.length) rescueAgentFiles(s, rescue);
     var m = R.combine([
-      j.agentFiles && cfg.agentReceivedBanner !== false ? R.message(R.pick(j.agentFiles, s.conversationId, s.agentFilesSeen)) : null,
+      picked && cfg.agentReceivedBanner !== false ? R.message(picked) : null,
       j.routeCheck && cfg.routeCheckBanner !== false && R.routeMessage ? R.routeMessage(j.routeCheck, s.conversationId, s.agentFilesSeen) : null
     ]);
     if (!m) return;
-    notice(m.text, m.warn ? null : { autoHideMs: 15000 });
+    notice(m.text, m.warn || m.autoHide === false ? null : { autoHideMs: 15000 });
     m.links.forEach(function (l) {
       var a = document.createElement("a");
       a.href = l.href;
@@ -300,6 +304,35 @@
       a.textContent = l.label;
       a.style.marginLeft = "0.5em";
       el.notice.insertBefore(a, el.noticeClose && el.noticeClose.parentNode === el.notice ? el.noticeClose : null);
+    });
+  }
+  // TODO-6 #87 part 3: files over the Worker's agentFilesMaxMB are fetched from the chat by this page and saved through
+  // the normal /artifact upload (split into parts in the browser; the Worker only streams them to GitHub).
+  function rescueAgentFiles(s, list) {
+    var R = window.AgentReceived, acts = [];
+    try { acts = s.store.getState().activities || []; } catch (e) {}
+    list.forEach(function (it) {
+      var url = R.attachmentUrl(acts, it.id, it.k);
+      var label = String(it.name || "file").slice(0, 80);
+      var fail = function (why) {
+        notice("⚠ Agent file " + label + " not saved: " + why + ". Download it from the chat now — links expire.", { autoHideMs: 600000 });
+      };
+      if (!url) return fail("it is no longer in this chat");
+      fetch(url).then(function (r) {
+        if (!r.ok) throw new Error("download failed (HTTP " + r.status + ")");
+        return r.blob();
+      }).then(function (b) {
+        var f = new File([b], label, { type: b.type || "application/octet-stream" });
+        return F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).then(function (a) {
+          if (!a) return fail("saving files is off");
+          a.source = "agent";
+          a.fromAgent = true;
+          queueArtifact(s, f, a, true);
+        });
+      }).catch(function (e) {
+        var msg = String((e && e.message) || e);
+        fail(/Failed to fetch|NetworkError|Load failed/i.test(msg) ? "the browser blocked downloading it from the chat link" : msg);
+      });
     });
   }
   function scheduleLog(s, delay) {
@@ -341,7 +374,8 @@
     el.notice.insertBefore(b, el.noticeClose && el.noticeClose.parentNode === el.notice ? el.noticeClose : null);
   }
   function queueArtifact(s, file, art, sentToAgent) {
-    var chat = sentToAgent ? " The agent still received its copy in the chat." : " It was not sent to the agent either (see the attachment note).";
+    var chat = art.fromAgent ? " The agent's file is still in the chat — download it from there before the link expires."
+      : sentToAgent ? " The agent still received its copy in the chat." : " It was not sent to the agent either (see the attachment note).";
     var again = function () { art.attempt = (art.attempt || 0) + 1; queueArtifact(s, file, art, sentToAgent); };
     uploads.active++;
     uploads.queue = uploads.queue.then(function () {
@@ -352,6 +386,7 @@
         notice("Saving " + file.name + " to GitHub was incomplete (" + res.saved + "/" + res.parts + " parts saved)." + chat, { autoHideMs: 600000 });
         retryButton("🔁 Retry save", again);
       } else if (art.attempt) notice("✓ " + file.name + " saved to GitHub (retry " + art.attempt + ").", { autoHideMs: 8000 });
+      else if (art.fromAgent) notice("✓ Agent file " + file.name + " saved to GitHub (" + (art.repo || "artifacts repo") + (art.folder ? ", " + art.folder : "") + ").", { autoHideMs: 15000 });
     }).catch(function (e) {
       uploads.failed = true;
       notice("Saving " + file.name + " to GitHub failed: " + e.message + "." + chat, { autoHideMs: 600000 });

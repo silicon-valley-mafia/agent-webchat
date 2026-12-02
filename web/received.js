@@ -9,6 +9,9 @@
  * TODO-6 #89 follow-up: the same banner warns when a "[route: <id>]" message got replies but none said
  * "answered-by … | routed: yes" (Worker /log routeCheck, reported once the user's next message closes the turn).
  * routeCheckBanner: false in config.js turns that part off (the transcript still gets its "⚠ Route check" line).
+ * TODO-6 #87 part 3: a file over the Worker's agentFilesMaxMB (notSaved item with tooBig + activity id + index) is
+ * saved by THIS PAGE instead: app.js fetches it from the chat and sends it through the normal /artifact upload (parts,
+ * no Worker CPU), manifest marked "sent by the agent". agentFileRescue: false in config.js = off.
  */
 (function (root) {
   "use strict";
@@ -68,6 +71,10 @@
     var parts = [];
     if (nSaved === 1 && saved.length === 1) parts.push("📎 Agent file saved: " + name(saved[0]) + " (" + fmtBytes(saved[0].bytes) + ").");
     else if (nSaved) parts.push("📎 " + nSaved + " agent files saved to the artifacts repo.");
+    if (items.rescue && bad.length && bad.every(function (f) { return f.tooBig; })) {
+      parts.push((bad.length === 1 ? "📎 Agent file " + name(bad[0]) + " is" : "📎 " + bad.length + " agent files are") + " over the Worker's limit — saving from this page instead…");
+      bad = [];
+    }
     if (bad.length === 1) parts.push("⚠ Agent file not saved: " + name(bad[0]) + " — " + String(bad[0].reason || "unknown reason") + ".");
     else if (bad.length) parts.push("⚠ " + bad.length + " agent files not saved: " + bad.slice(0, 3).map(function (f) {
       return name(f) + " (" + String(f.reason || "unknown reason") + ")";
@@ -78,7 +85,7 @@
       var href = link(f);
       if (href) links.push({ label: "Open " + name(f), href: href });
     });
-    return { text: parts.join(" "), links: links, warn: bad.length > 0 };
+    return { text: parts.join(" "), links: links, warn: bad.length > 0, autoHide: !bad.length && !items.rescue };
   }
 
   /** Display name for a route id: the agent list's name, else a known default, else the id. */
@@ -122,5 +129,24 @@
     };
   }
 
-  root.AgentReceived = { pick: pick, message: message, link: link, fmtBytes: fmtBytes, routeMessage: routeMessage, combine: combine };
+  /** notSaved items the page can save itself (over the Worker's cap, with an activity id + attachment index). */
+  function rescueList(items) {
+    return ((items && items.notSaved) || []).filter(function (f) {
+      return !!f && f.tooBig === true && typeof f.id === "string" && f.id !== "" && Number.isInteger(f.k) && f.k >= 0 && f.k < 50;
+    });
+  }
+  /** The file's link in the chat (https or inline data only), or "" when the activity/attachment isn't there. */
+  function attachmentUrl(activities, id, k) {
+    var list = activities || [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      var a = list[i];
+      if (!a || a.id !== id) continue;
+      var att = (a.attachments || [])[k];
+      var url = att ? String(att.contentUrl || "") : "";
+      return /^(https:\/\/|data:)/i.test(url) ? url : "";
+    }
+    return "";
+  }
+
+  root.AgentReceived = { pick: pick, message: message, link: link, fmtBytes: fmtBytes, routeMessage: routeMessage, combine: combine, rescueList: rescueList, attachmentUrl: attachmentUrl };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -6,6 +6,9 @@
  * the rest, so a failed save is visible in the chat instead of only in the transcript file.
  * Pure parts only (no DOM): window.AgentReceived.pick / message / link. app.js draws the banner.
  * agentReceivedBanner: false in config.js turns the banner off (files are still saved and logged).
+ * TODO-6 #89 follow-up: the same banner warns when a "[route: <id>]" message got replies but none said
+ * "answered-by … | routed: yes" (Worker /log routeCheck, reported once the user's next message closes the turn).
+ * routeCheckBanner: false in config.js turns that part off (the transcript still gets its "⚠ Route check" line).
  */
 (function (root) {
   "use strict";
@@ -78,5 +81,46 @@
     return { text: parts.join(" "), links: links, warn: bad.length > 0 };
   }
 
-  root.AgentReceived = { pick: pick, message: message, link: link, fmtBytes: fmtBytes };
+  /** Display name for a route id: the agent list's name, else a known default, else the id. */
+  function routeName(id, agents) {
+    var list = agents || [];
+    try {
+      if (!agents && root.AgentAgents && root.AgentAgents.state) list = (root.AgentAgents.state() || {}).agents || [];
+    } catch (e) { list = []; }
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id && list[i].name) return String(list[i].name).slice(0, 60);
+    return { coach: "the VLSI Coach", spark: "SPARK", conductor: "CONDUCTOR" }[id] || id;
+  }
+  /** { text, links: [], warn: true } for routed turns not seen before, or null. Wording reviewed with the Coach. */
+  function routeMessage(routeCheck, conversationId, seen, agents) {
+    var list = routeCheck && Array.isArray(routeCheck.unconfirmed) ? routeCheck.unconfirmed : [];
+    seen = seen || {};
+    var fresh = list.filter(function (t) {
+      if (!t || typeof t !== "object") return false;
+      var k = [conversationId || "", "r", t.message || 0].join("\u0001");
+      if (seen[k]) return false;
+      seen[k] = 1;
+      return true;
+    });
+    if (!fresh.length) return null;
+    var id = String(fresh[0].route || "agent").replace(/[^\w-]/g, "").slice(0, 32) || "agent";
+    var name = routeName(id, agents);
+    // a correctly routed Coach answer still has no book pages (the Coach can't reach VX-11-PAGE when called)
+    var direct = "For a sure answer, open " + name + " directly" + (id === "coach" ? " (needed for page-cited answers)." : ".");
+    var text = fresh.length === 1
+      ? "⚠ This reply to [route: " + id + "] has no \"answered-by … | routed: yes\" line, so another agent may have answered instead of " + name + ". " + direct
+      : "⚠ " + fresh.length + " replies to [route: …] messages have no \"answered-by … | routed: yes\" line, so another agent may have answered instead. " + direct;
+    return { text: text, links: [], warn: true };
+  }
+  /** Several banner messages (files, route check) as one. */
+  function combine(list) {
+    var ms = (list || []).filter(Boolean);
+    if (!ms.length) return null;
+    return {
+      text: ms.map(function (m) { return m.text; }).join(" "),
+      links: ms.reduce(function (a, m) { return a.concat(m.links || []); }, []),
+      warn: ms.some(function (m) { return m.warn; })
+    };
+  }
+
+  root.AgentReceived = { pick: pick, message: message, link: link, fmtBytes: fmtBytes, routeMessage: routeMessage, combine: combine };
 })(typeof window !== "undefined" ? window : globalThis);

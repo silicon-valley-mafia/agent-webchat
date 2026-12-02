@@ -261,6 +261,7 @@
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (j.logged) {
         setLogged(s.conversationId, j.total);
+        if (j.agentFiles) showAgentFiles(s, j.agentFiles);
         if (j.more) { s.dirty = true; setLogState("Saving…"); }
         else setLogState(s.dirty ? "Saving…" : "Saved ✓");
       } else if (j.reason === "logging_disabled") { s.loggingDisabled = true; setLogState(""); }
@@ -278,6 +279,24 @@
       });
     s.saving = p;
     return p;
+  }
+  // TODO-6 #87 part 2: banner for files the agent sent back (saved copies get links; failures say why).
+  function showAgentFiles(s, agentFiles) {
+    var R = window.AgentReceived;
+    if (!R || cfg.agentReceivedBanner === false || current !== s) return;
+    s.agentFilesSeen = s.agentFilesSeen || {};
+    var m = R.message(R.pick(agentFiles, s.conversationId, s.agentFilesSeen));
+    if (!m) return;
+    notice(m.text, m.warn ? null : { autoHideMs: 15000 });
+    m.links.forEach(function (l) {
+      var a = document.createElement("a");
+      a.href = l.href;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = l.label;
+      a.style.marginLeft = "0.5em";
+      el.notice.insertBefore(a, el.noticeClose && el.noticeClose.parentNode === el.notice ? el.noticeClose : null);
+    });
   }
   function scheduleLog(s, delay) {
     s.dirty = true;

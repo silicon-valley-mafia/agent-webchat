@@ -193,3 +193,15 @@ test("health reports artifacts flag; separate artifact token is used when set", 
   await worker.fetch(putReq({ conversationId: "Conv-1", uploadId, name: "a", i: 1, n: 1 }, { content: "" }), env2);
   assert.equal(puts[0].init.headers.Authorization, "Bearer art-token");
 });
+
+// TODO-6 #87 part 3: an agent file saved by the page (source "agent") is labelled in its manifest
+test("manifest: source agent → 'sent by the agent', anything else → 'Uploaded by'", async () => {
+  const { j } = await begin({ size: 5 });
+  await worker.fetch(post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: j.uploadId, name: "r.docx", size: 5, parts: [{ bytes: 5, ok: true }], source: "agent" }), env);
+  const t1 = new TextDecoder().decode(Uint8Array.from(atob(JSON.parse(puts[0].body).content), (c) => c.charCodeAt(0)));
+  assert.match(t1, /\| Source \| \*\*sent by the agent\*\*, saved by Deepesh's web page/);
+  const b2 = await begin({ size: 5 });
+  await worker.fetch(post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: b2.j.uploadId, name: "r.docx", size: 5, parts: [{ bytes: 5, ok: true }], source: "<b>agent</b>" }), env);
+  const t2 = new TextDecoder().decode(Uint8Array.from(atob(JSON.parse(puts[puts.length - 1].body).content), (c) => c.charCodeAt(0)));
+  assert.match(t2, /\| Uploaded by \| Deepesh \|/);
+});

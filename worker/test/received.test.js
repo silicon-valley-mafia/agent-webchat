@@ -220,3 +220,40 @@ test("describeAttachment / /export transcript: token removed, cards unchanged", 
   assert.equal(dataUriBytes("data:,a%20b").length, 3);
   assert.equal(dataUriBytes("data:x;base64,@@@"), null);
 });
+
+// TODO-6 #89 follow-up: /log marks a routed reply without "answered-by … | routed: yes" and reports the turn once closed.
+test("/log route check: line in the agent file, routeCheck only after the user writes again, once", async () => {
+  const routed = [
+    { id: "c|1", type: "message", text: "[route: coach]\nwhat is your name", timestamp: "2026-11-26T20:10:05Z", from: { id: "dl_abc", role: "user" } },
+    { id: "c|2", type: "message", text: "I am SPARK.", timestamp: "2026-11-26T20:10:09Z", from: { id: "bot1", name: "SPARK", role: "bot" } },
+  ];
+  A = routed;
+  mockFetch();
+  let j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
+  assert.equal(j.logged, true);
+  assert.equal(j.routeCheck, undefined, "turn still open");
+  const agentFile = puts.find((p) => p.path.endsWith("-agent.md"));
+  assert.match(text(agentFile), /⚠ Route check: this reply to a `\[route: coach\]` message has no `answered-by/);
+  assert.doesNotMatch(text(puts.find((p) => p.path.endsWith("-user.md"))), /Route check/);
+
+  A = routed.concat([{ id: "c|3", type: "message", text: "hm", timestamp: "2026-11-26T20:11:00Z", from: { id: "dl_abc", role: "user" } }]);
+  mockFetch();
+  j = await (await worker.fetch(req({ conversationId: "Conv-87-in", since: 2 }), env)).json();
+  assert.deepEqual(j.routeCheck, { unconfirmed: [{ message: 1, route: "coach", replies: 1 }] });
+
+  mockFetch();
+  j = await (await worker.fetch(req({ conversationId: "Conv-87-in", since: 3 }), env)).json();
+  assert.equal(j.routeCheck, undefined, "reported once");
+});
+
+test("/log route check: a confirmed relay writes no line and reports nothing", async () => {
+  A = [
+    { id: "c|1", type: "message", text: "[route: coach]\nq", timestamp: "2026-11-26T20:10:05Z", from: { id: "dl_abc", role: "user" } },
+    { id: "c|2", type: "message", text: "Answer.\n\nSkipped: SharePoint (needs a signed-in user)\n\nanswered-by: Studio-VLSI Internship Coach | routed: yes", timestamp: "2026-11-26T20:10:09Z", from: { id: "bot1", name: "SPARK", role: "bot" } },
+    { id: "c|3", type: "message", text: "thanks", timestamp: "2026-11-26T20:11:00Z", from: { id: "dl_abc", role: "user" } },
+  ];
+  mockFetch();
+  const j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
+  assert.equal(j.routeCheck, undefined);
+  assert.ok(puts.every((p) => !/Route check/.test(text(p))));
+});

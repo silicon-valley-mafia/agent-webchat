@@ -17,7 +17,7 @@ export async function testAgent(opts) {
   const f = opts.fetch || fetch;
   const route = opts.route || "coach";
   const pollMs = opts.pollMs ?? 3000;
-  const res = { agent: opts.agent, verdict: "ERROR", reason: "", replies: 0, trailer: "", footer: false, logged: false, routeCheck: null };
+  const res = { agent: opts.agent, verdict: "ERROR", reason: "", replies: 0, trailer: "", footer: false, logged: false, routeCheck: null, expect: null };
   const worker = (path, body) =>
     f(opts.base + path, {
       method: "POST",
@@ -73,6 +73,14 @@ export async function testAgent(opts) {
       res.trailer = short(lastLine(msgs[hit.i].text));
       res.footer = !!hit.n.footer;
       res.reason = hit.n.ok ? "answered-by … routed: yes" : "agent reported the hand-off failed";
+      // Optional stronger proof that the Coach (not the calling agent) wrote the answer: a pattern only the Coach's
+      // reply would contain (asked for by the Coach, 2026-12-03). Checked over all agent replies of the routed turn;
+      // only "found / not found" is reported, never reply text.
+      if (opts.expect) {
+        const bot = msgs.filter((a) => !isUser(a));
+        res.expect = bot.some((a) => opts.expect.test(String(a.text || "")));
+        if (verdict === "PASS" && !res.expect) { verdict = "FAIL"; res.reason = "routed: yes, but expected text not found"; }
+      }
       break;
     }
   }
@@ -102,13 +110,15 @@ export async function testAgent(opts) {
   return res;
 }
 
-export function summary(results, question) {
+export function summary(results, question, expectSrc) {
   const rows = results.map((r) =>
     "| " + r.agent + " | " + (r.verdict === "PASS" ? "✅ PASS" : r.verdict === "FAIL" ? "❌ FAIL" : "⚠ ERROR") + " | " + r.reason + " | " +
     (r.trailer ? "`" + r.trailer.replace(/[|`]/g, "/") + "`" : "—") + " | " + r.replies + " | " + (r.footer ? "yes" : "no") + " | " + (r.logged ? "yes" : "no") + " |");
   return ["## Live route test (#89)", "", "Question: `[route: coach]` + `" + question.replace(/`/g, "'") + "`", "",
     "| Agent | Result | Why | Last line of the deciding reply | Replies | Coach \"Skipped:\" footer | Logged |", "|---|---|---|---|---|---|---|",
-    ...rows, "", "PASS = a reply ends with `answered-by: … | routed: yes` (same rule as the log's route check). The full transcript is in the logs repo (owner's chats)."].join("\n");
+    ...rows, "", "PASS = a reply ends with `answered-by: … | routed: yes` (same rule as the log's route check)" +
+    (expectSrc ? " AND some reply matches `" + expectSrc.replace(/`/g, "'") + "` (found: " + results.map((r) => r.agent + " " + (r.expect === true ? "yes" : r.expect === false ? "no" : "—")).join(", ") + ")" : "") +
+    ". The full transcript is in the logs repo (owner's chats)."].join("\n");
 }
 
 async function main() {
@@ -120,15 +130,18 @@ async function main() {
   if (!code) throw new Error("ACCESS_CODE secret missing (run on main, environment agent-webchat-cloudflare-worker)");
   const agents = String(process.env.AGENTS || "spark,conductor").split(",").map((s) => s.trim().toLowerCase()).filter((s) => /^[a-z0-9][a-z0-9_-]{0,31}$/.test(s));
   const question = String(process.env.QUESTION || "what is your name").replace(/[\r\n]+/g, " ").slice(0, 300);
+  const expectSrc = String(process.env.EXPECT || "").trim().slice(0, 200);
+  let expect = null;
+  if (expectSrc) { try { expect = new RegExp(expectSrc, "i"); } catch (e) { throw new Error("expect is not a valid pattern: " + e.message); } }
   const waitMs = Math.min(Math.max(parseInt(process.env.WAIT_SECONDS || "240", 10) || 240, 30), 600) * 1000;
   const mask = (s) => process.stdout.write("::add-mask::" + s + "\n");
   const results = [];
   for (const agent of agents) {
-    const r = await testAgent({ base: ep[1], origin: "https://silicon-valley-mafia.github.io", code, agent, question, waitMs, mask });
+    const r = await testAgent({ base: ep[1], origin: "https://silicon-valley-mafia.github.io", code, agent, question, waitMs, mask, expect });
     console.log(agent + ": " + r.verdict + " — " + r.reason);
     results.push(r);
   }
-  const md = summary(results, question);
+  const md = summary(results, question, expectSrc);
   console.log(md);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
   if (!results.length || results.some((r) => r.verdict !== "PASS")) process.exitCode = 1;

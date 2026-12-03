@@ -1,0 +1,44 @@
+name: Live route test (#89)
+
+# Manual only. Starts one chat per agent through the Worker with the owner code, sends "[route: coach]" + a question
+# (same as the page's "➡ Pass on to Coach" chip), waits for the replies and checks for "answered-by: … | routed: yes"
+# with the Worker's own route-check rules (scripts/route-live.mjs). The chats are logged like normal owner chats.
+# Public repo: the run log shows only verdicts and the last line of the deciding reply — no tokens, ids or reply text.
+on:
+  workflow_dispatch:
+    inputs:
+      agents:
+        description: "Agent ids, comma separated"
+        default: "spark,conductor"
+      question:
+        description: "Question sent after the [route: coach] line"
+        default: "what is your name"
+      wait_seconds:
+        description: "How long to wait for a confirmed reply, per agent (30-600)"
+        default: "240"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: route-test
+  cancel-in-progress: false
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # ACCESS_CODE (owner) lives in this environment, which only the main branch may use.
+    environment: agent-webchat-cloudflare-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Route test
+        env:
+          ACCESS_CODE: ${{ secrets.ACCESS_CODE }}
+          AGENTS: ${{ inputs.agents }}
+          QUESTION: ${{ inputs.question }}
+          WAIT_SECONDS: ${{ inputs.wait_seconds }}
+        run: node scripts/route-live.mjs

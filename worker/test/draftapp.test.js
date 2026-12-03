@@ -101,3 +101,4 @@ test("Continue this chat fails (e.g. conversation expired) → error shown escap
   assert.equal(log.closed, 0);
   assert.deepEqual([...ctx.el.panelBody.html], ["<p class='error'>Conversation &lt;expired></p>"]);
 });
+import "./routelive.test.js"; // #89 live route-test script (scripts/route-live.mjs) against fakes

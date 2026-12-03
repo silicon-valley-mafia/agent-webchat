@@ -32,6 +32,14 @@ export async function testAgent(opts) {
     if (!r.ok || !t.token) { res.reason = "token: HTTP " + r.status + " " + (t.error || ""); return res; }
   } catch (e) { res.reason = "token: " + e.message; return res; }
   if (opts.mask) opts.mask(t.token);
+  // The token from /token only reserves the conversation; Web Chat starts it with POST /conversations before the
+  // first message (without this, posting an activity answers 404 — seen in the first live run, 2026-12-03).
+  try {
+    const st = await f(t.domain + "/conversations", { method: "POST", headers: { Authorization: "Bearer " + t.token, "Content-Type": "application/json" } });
+    if (!st.ok) { res.reason = "start: HTTP " + st.status; return res; }
+    const sj = await st.json().catch(() => ({}));
+    if (sj && sj.token && sj.token !== t.token) { t.token = sj.token; if (opts.mask) opts.mask(t.token); }
+  } catch (e) { res.reason = "start: " + e.message; return res; }
   const dl = (path, init) => f(t.domain + "/conversations/" + encodeURIComponent(t.conversationId) + path,
     Object.assign({}, init, { headers: Object.assign({ Authorization: "Bearer " + t.token, "Content-Type": "application/json" }, (init && init.headers) || {}) }));
 

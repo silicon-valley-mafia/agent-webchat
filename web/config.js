@@ -75,6 +75,9 @@ window.AGENT_WEBCHAT_CONFIG = {
   // Attachments (paperclip, paste, drag & drop) - see docs/README.md "Attachments"
   stageAttachments: true,     // files wait above the send box and go out WITH the typed message (false = send at once)
   saveAttachments: true,      // commit every original to the Worker's ARTIFACT_REPO (agent-webchat-artifcats-1)
+  agentReceivedBanner: true,  // web/received.js - banner listing the files an AGENT sent back and where they were saved (#87)
+  agentFileRescue: true,      // web/received.js - agent files over the Worker's AGENT_FILE_MAX_MB are saved from this page (#87; needs saveAttachments)
+  routeCheckBanner: true,     // web/received.js - warn when a "[route: …]" message got no "answered-by" confirmation (#89)
   agentMaxFileMB: 3.8,        // per message to the agent; Direct Line rejects uploads over 4 MB
   agentMaxParts: 10,          // bigger files are not sent in chat (still saved to GitHub)
   agentFileTypes: ["docx", "csv", "pdf", "txt", "jpg", "jpeg", "png", "webp", "gif"] // others are zipped

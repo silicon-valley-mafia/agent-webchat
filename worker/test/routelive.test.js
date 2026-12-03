@@ -7,10 +7,11 @@ const BASE = "https://worker.example";
 const DL = "https://dl.example/v3/directline";
 
 /** replies: bot message texts the agent sends (one per poll); token: override /token answer. */
-function fake({ replies = [], tokenStatus = 200, log = [{ logged: true, total: 2 }] } = {}) {
+function fake({ replies = [], tokenStatus = 200, startStatus = 200, log = [{ logged: true, total: 2 }] } = {}) {
   const calls = { token: [], posted: [], logs: [], polls: 0 };
   const history = []; // like Direct Line: everything ever sent; ?watermark=N returns history.slice(N)
   let posted = false;
+  let started = false; // like Direct Line: activities answer 404 until POST /conversations started it
   const res = (status, body) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
   const fetch = (url, init) => {
     if (url === BASE + "/token") {
@@ -20,8 +21,17 @@ function fake({ replies = [], tokenStatus = 200, log = [{ logged: true, total: 2
         : res(tokenStatus, { error: "bad_access_code" });
     }
     if (url === BASE + "/log") { calls.logs.push(JSON.parse(init.body)); return res(200, log.shift() || { logged: true, total: 2 }); }
+    if (url === DL + "/conversations") {
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers.Authorization, "Bearer TOK");
+      calls.started = (calls.started || 0) + 1;
+      if (startStatus !== 200) return res(startStatus, {});
+      started = true;
+      return res(201, { conversationId: "Conv-1", token: "TOK" });
+    }
     if (url.startsWith(DL + "/conversations/Conv-1/activities")) {
       assert.equal(init.headers.Authorization, "Bearer TOK");
+      if (!started) return res(404, {});
       if (init.method === "POST") {
         const a = JSON.parse(init.body);
         calls.posted.push(a);
@@ -115,4 +125,16 @@ test("summary: one row per agent, pipes in the trailer can't break the table, no
   assert.match(md, /\| spark \| ✅ PASS \| ok \| `answered-by: Coach \/ routed: yes` \| 1 \| yes \| yes \|/);
   assert.match(md, /\| conductor \| ❌ FAIL \| no reply within 240 s \| — \| 0 \| no \| no \|/);
   assert.doesNotMatch(md, /TOK|Conv-1/);
+});
+
+test("conversation is started (POST /conversations) before the first message; a failed start → ERROR, nothing sent", async () => {
+  const f = fake({ replies: ["x\nanswered-by: Coach | routed: yes"] });
+  const r = await run(f);
+  assert.equal(r.verdict, "PASS");
+  assert.equal(f.calls.started, 1);
+  const g = fake({ startStatus: 403 });
+  const e = await run(g);
+  assert.equal(e.verdict, "ERROR");
+  assert.equal(e.reason, "start: HTTP 403");
+  assert.equal(g.calls.posted.length, 0);
 });

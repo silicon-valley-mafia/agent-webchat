@@ -13,6 +13,9 @@ on:
       question:
         description: "Question sent after the [route: coach] line"
         default: "what is your name"
+      expect:
+        description: "Optional: text (pattern, ignore case) a reply must contain, e.g. skipped:|citation missing|VX-11-PAGE"
+        default: ""
       wait_seconds:
         description: "How long to wait for a confirmed reply, per agent (30-600)"
         default: "240"
@@ -41,4 +44,5 @@ jobs:
           AGENTS: ${{ inputs.agents }}
           QUESTION: ${{ inputs.question }}
           WAIT_SECONDS: ${{ inputs.wait_seconds }}
+          EXPECT: ${{ inputs.expect }}
         run: node scripts/route-live.mjs

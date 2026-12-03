@@ -138,3 +138,25 @@ test("conversation is started (POST /conversations) before the first message; a 
   assert.equal(e.reason, "start: HTTP 403");
   assert.equal(g.calls.posted.length, 0);
 });
+
+test("expect: PASS only when some reply matches; FAIL (not ERROR) when the trailer is there but the text is not", async () => {
+  const coach = "Citation missing.\nSkipped: SharePoint — needs a signed-in user\nanswered-by: Coach | routed: yes";
+  const a = await run(fake({ replies: [coach] }), { expect: /skipped:\s*sharepoint/i });
+  assert.equal(a.verdict, "PASS");
+  assert.equal(a.expect, true);
+  const b = await run(fake({ replies: ["I am SPARK\nanswered-by: Coach | routed: yes"] }), { expect: /skipped:\s*sharepoint/i });
+  assert.equal(b.verdict, "FAIL");
+  assert.equal(b.expect, false);
+  assert.equal(b.reason, "routed: yes, but expected text not found");
+  const c = await run(fake({ replies: ["x\nanswered-by: Coach | routed: yes"] }));
+  assert.equal(c.expect, null);
+  assert.equal(c.verdict, "PASS");
+});
+
+test("summary shows the expect pattern and found yes/no per agent, without reply text", () => {
+  const md = summary([{ agent: "spark", verdict: "PASS", reason: "r", trailer: "", replies: 1, footer: true, logged: true, expect: true },
+    { agent: "conductor", verdict: "FAIL", reason: "r", trailer: "", replies: 1, footer: false, logged: true, expect: false }], "q", "skipped:");
+  assert.match(md, /matches `skipped:` \(found: spark yes, conductor no\)/);
+  assert.doesNotMatch(summary([], "q"), /matches/);
+});
+

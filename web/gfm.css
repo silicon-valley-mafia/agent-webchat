@@ -98,6 +98,33 @@ code.hljs .hljs-strong { font-weight: 700; }
 code.hljs .hljs-addition { color: var(--hl-add); background: var(--hl-add-bg); }
 code.hljs .hljs-deletion { color: var(--hl-del); background: var(--hl-del-bg); }
 
+/* ---------- #24-queue item 6: Mermaid diagrams, maths, footnotes ---------- */
+.aw-mermaid {
+  position: relative; margin: 0 0 16px; padding: 12px; border: 1px solid var(--aw-b, #d0d7de); border-radius: 6px;
+  background: #fff; overflow: auto; text-align: center;
+}
+html[data-theme="dark"] .aw-mermaid { background: var(--aw-pre, #151b23); }
+.aw-mermaid svg { max-width: 100%; height: auto; }
+.aw-mermaid.aw-mmd-off { padding: 4px 12px; min-height: 28px; }
+.aw-mermaid.aw-mmd-off svg { display: none; }
+pre.aw-mmd-src { display: none !important; }
+.aw-mmdflip {
+  position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--aw-b, #d0d7de);
+  background: var(--aw-zebra, #f6f8fa); color: inherit; font: 12px/1.4 system-ui, sans-serif; cursor: pointer;
+}
+.aw-math { white-space: nowrap; }
+.aw-math:not(.aw-math-done) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+.aw-math-d { display: block; margin: 0 0 16px; overflow-x: auto; overflow-y: hidden; text-align: center; white-space: normal; }
+.aw-gfm .webchat__render-markdown math[display="block"] { overflow-x: auto; overflow-y: hidden; }
+.aw-gfm .webchat__render-markdown sup a, .aw-md sup.aw-fnref a { text-decoration: none; }
+.aw-gfm .webchat__render-markdown :is(.footnotes, section[data-footnotes]), .aw-md .footnotes {
+  margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--aw-b, #d0d7de); font-size: .85em; color: var(--aw-muted, #59636e);
+}
+.aw-md .footnotes ol { padding-left: 2em; }
+.aw-md .footnotes li p { margin: 0; }
+.aw-md .data-footnote-backref, .aw-gfm .webchat__render-markdown .data-footnote-backref { text-decoration: none; }
+.aw-gfm .webchat__render-markdown .footnotes .sr-only, .aw-gfm .webchat__render-markdown #footnote-label { font-size: 0; }
+
 /* ---------- #58 copy button on code blocks ---------- */
 .aw-codecopy {
   position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--aw-b, #d0d7de);

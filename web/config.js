@@ -66,6 +66,10 @@ window.AGENT_WEBCHAT_CONFIG = {
   agentColors: true,          // web/gfm.css - one background tint per agent column in group chat (#56c)
   codeCopyButtons: true,      // web/gfm.js - Copy button on every code block (TODO #58)
   codeHighlight: true,        // web/gfm.js - GitHub colours for code with a language (web/vendor/highlight.min.js, loaded on first use)
+  mermaid: true,              // web/gfm.js - ```mermaid blocks drawn as diagrams (mermaid 11 from jsDelivr, pinned + SRI, loaded on first use)
+  math: true,                 // web/gfm.js - maths with KaTeX (jsDelivr, pinned + SRI, loaded on first use): $$..$$, \[..\], \(..\), $..$
+  mathDollar: true,           // web/gfm.js - single $..$ counts as maths (GitHub's rules: "$5 and $10" stays text); false = only $$ / \( / \[
+  footnotes: true,            // web/gfm.js - [^1] footnotes in prompts and History (Web Chat 4.19 does them in replies)
 
   // Session panel (ⓘ) links - private repos, links only work for people with access
   logTimeZone: "Asia/Kolkata",

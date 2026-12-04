@@ -17,8 +17,17 @@
  *     language appears; GitHub's light / dark colours in gfm.css; blocks without a language stay plain, like GitHub),
  *     alert boxes ("> [!NOTE]", TIP, IMPORTANT, WARNING, CAUTION), task-list checkboxes in agent replies, and common
  *     emoji shortcodes (:rocket:) in prompts and History.
+ * (g) #24-queue item 6 (2026-12-04): Mermaid diagrams (```mermaid fences, in replies, prompts and History; mermaid 11
+ *     from jsDelivr, pinned + SRI, loaded only when a diagram appears, securityLevel "strict"; a Code / Diagram button
+ *     flips between the two; a diagram that fails to parse stays as code), maths (KaTeX 0.16 from jsDelivr, pinned +
+ *     SRI, loaded on first use): prompts and History take $$...$$ and \[...\] blocks, \(...\), $$...$$ and $...$ inline
+ *     (GitHub's $ rules: "$5 and $10" stays text); agent replies: Web Chat 4.19.x renders $$ / \( / \[ itself, and
+ *     a $...$ left as plain text in a reply is rendered here (older Web Chat builds drop the backslashes of \( \[
+ *     before this file sees them - nothing can bring those back), and footnotes ([^1] ... "[^1]: text") in prompts
+ *     and History (Web Chat 4.19.x does them in replies; gfm.css styles both).
  * Off switches (web/config.js): gfmMarkdown: false (all of it), userMarkdown: false (plain prompts),
- * agentColors: false (no group tints), codeCopyButtons: false, codeHighlight: false.
+ * agentColors: false (no group tints), codeCopyButtons: false, codeHighlight: false, mermaid: false, math: false,
+ * mathDollar: false (only $$ / \( / \[ count as maths, single $ stays text), footnotes: false.
  * Console: AgentGfm.render("**hi**"), AgentGfm.scan().
  */
 (function (root) {
@@ -58,6 +67,16 @@
   var ALERTS = { note: "\u24d8 Note", tip: "\uD83D\uDCA1 Tip", important: "\u2757 Important", warning: "\u26a0\ufe0f Warning", caution: "\u26d4 Caution" };
   var ALERT_RE = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
 
+  /** $...$ like GitHub: no space just inside the $, no digit / word right after the closing $, not $$. */
+  var DOLLAR_RE = /(^|[^\\$\w])\$(?=[^\s$])((?:\\\$|[^$\n])*?[^\s\\$])\$(?![\w$])/g;
+  /** A maths placeholder: the TeX stays readable as text until KaTeX turns it into maths (renderMaths). */
+  function mathHtml(tex, display) {
+    tex = String(tex).trim();
+    return display ? '<div class="aw-math aw-math-d" data-tex="' + esc(tex) + '">' + esc("$$" + tex + "$$") + "</div>"
+      : '<span class="aw-math" data-tex="' + esc(tex) + '">' + esc("$" + tex + "$") + "</span>";
+  }
+  var fnCtx = null, fnSeq = 0;
+
   /** Inline Markdown -> HTML. opts.breaks (default true): a single newline is a line break, like GitHub comments. */
   function inline(src, opts) {
     var keep = [];
@@ -69,6 +88,23 @@
       if (/^ [\s\S]* $/.test(code) && /\S/.test(code)) code = code.slice(1, -1);
       return hold("<code>" + esc(code) + "</code>");
     });
+    // maths before backslash escapes (\( would become "("): \(..\), $$..$$, $..$ (GitHub's rules) -> placeholder for KaTeX
+    if (cfg.math !== false) {
+      s = s.replace(/\\\(([\s\S]+?)\\\)/g, function (m, tex) { return hold(mathHtml(tex, false)); });
+      s = s.replace(/\$\$(?=\S)([^$]*?\S)\$\$/g, function (m, tex) { return hold(mathHtml(tex, false)); });
+      if (cfg.mathDollar !== false) s = s.replace(DOLLAR_RE, function (m, pre, tex) { return pre + hold(mathHtml(tex, false)); });
+    }
+    // footnote references [^label] (only labels that have a definition, like GitHub)
+    if (fnCtx) {
+      s = s.replace(/\[\^([^\]\s]{1,40})\]/g, function (m, label) {
+        var k = label.toLowerCase(), f = fnCtx.defs[k];
+        if (!f) return m;
+        if (!f.n) { f.n = ++fnCtx.count; fnCtx.order.push(k); }
+        f.refs++;
+        var id = fnCtx.prefix + f.n;
+        return hold('<sup class="aw-fnref"><a href="#' + id + '" id="' + id + "-r" + f.refs + '" data-footnote-ref>' + f.n + "</a></sup>");
+      });
+    }
     // backslash escapes and hard line breaks written as "\" at the end of a line
     s = s.replace(/\\\n/g, function () { return hold("<br>"); });
     s = s.replace(/\\([!-\/:-@\[-`{-~])/g, function (m, c) { return hold(esc(c)); });
@@ -143,7 +179,7 @@
   }
   function startsBlock(lines, i) {
     var l = lines[i];
-    return RE.fence.test(l) || RE.heading.test(l) || RE.hr.test(l) || RE.quote.test(l) || isTableStart(lines, i) ||
+    return RE.fence.test(l) || RE.heading.test(l) || (cfg.math !== false && /^ {0,3}(\$\$|\\\[)/.test(l)) || RE.hr.test(l) || RE.quote.test(l) || isTableStart(lines, i) ||
       (RE.item.test(l) && indentOf(l) < 4 && !blank(l.replace(RE.item, "$4")) && (/^ *[-*+]/.test(l) || /^ *1[.)]/.test(l)));
   }
 
@@ -217,6 +253,20 @@
           esc(code.join("\n")) + (code.length ? "\n" : "") + "</code></pre>");
         continue;
       }
+      if (cfg.math !== false && (m = /^ {0,3}(\$\$|\\\[)(.*)$/.exec(l))) {
+        var closer = m[1] === "$$" ? "$$" : "\\]", rest = m[2], tex = [], ok = false, j = i;
+        var endAt = rest.lastIndexOf(closer);
+        if (endAt >= 0 && rest.slice(endAt + closer.length).trim() === "") { tex.push(rest.slice(0, endAt)); ok = true; j = i + 1; }
+        else {
+          if (rest.trim()) tex.push(rest);
+          for (j = i + 1; j < n; j++) {
+            var e = lines[j].lastIndexOf(closer);
+            if (e >= 0 && lines[j].slice(e + closer.length).trim() === "") { tex.push(lines[j].slice(0, e)); ok = true; j++; break; }
+            tex.push(lines[j]);
+          }
+        }
+        if (ok && tex.join("").trim()) { out.push(mathHtml(tex.join("\n"), true)); i = j; continue; }
+      }
       if ((m = RE.heading.exec(l))) {
         var h = m[1].length;
         out.push("<h" + h + ">" + inline(m[2] || "", { breaks: false }) + "</h" + h + ">");
@@ -266,7 +316,40 @@
   /** Markdown text -> safe HTML (GitHub Flavored Markdown subset). opts.history: drop <details>/<summary> lines. */
   function render(md, opts) {
     var lines = String(md == null ? "" : md).replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
-    return blocks(lines, { history: !!(opts && opts.history) });
+    var o = { history: !!(opts && opts.history) };
+    if (cfg.footnotes === false || fnCtx || !/\[\^[^\]\s]+\]:/.test(lines.join("\n"))) return blocks(lines, o);
+    var ctx = footnoteDefs(lines);
+    if (!ctx) return blocks(lines, o);
+    fnCtx = ctx;
+    try {
+      var html = blocks(ctx.lines, o), items = [];
+      // a definition can point at another footnote: render the bodies while new numbers keep appearing
+      for (var k = 0; k < ctx.order.length; k++) {
+        var key = ctx.order[k], f = ctx.defs[key], id = ctx.prefix + f.n, back = "";
+        var body = blocks(f.body, o);
+        for (var r = 1; r <= f.refs; r++) back += ' <a href="#' + id + "-r" + r + '" class="data-footnote-backref" aria-label="Back to reference ' + f.n + (f.refs > 1 ? "-" + r : "") + '">\u21a9' + (r > 1 ? "<sup>" + r + "</sup>" : "") + "</a>";
+        items.push('<li id="' + id + '">' + body.replace(/(<\/p>)?$/, back + "$1") + "</li>");
+      }
+      return items.length ? html + '\n<section class="footnotes" data-footnotes><ol>' + items.join("") + "</ol></section>" : html;
+    } finally { fnCtx = null; }
+  }
+  /** Takes the "[^label]: text" definitions (and their indented continuation lines) out of the text; fences are skipped. */
+  function footnoteDefs(lines) {
+    var keep = [], defs = {}, any = false, fence = null;
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i], fm = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+      if (fence) { if (fm && fm[1][0] === fence[0] && fm[1].length >= fence.length) fence = null; keep.push(l); continue; }
+      if (fm) { fence = fm[1]; keep.push(l); continue; }
+      var m = /^ {0,3}\[\^([^\]\s]{1,40})\]:[ \t]?(.*)$/.exec(l);
+      if (!m) { keep.push(l); continue; }
+      var body = [m[2]];
+      while (i + 1 < lines.length && (/^ {4}/.test(lines[i + 1]) || (blank(lines[i + 1]) && i + 2 < lines.length && /^ {4}\S/.test(lines[i + 2])))) {
+        i++; body.push(lines[i].replace(/^ {4}/, ""));
+      }
+      var k = m[1].toLowerCase();
+      if (!defs[k]) { defs[k] = { body: body, n: 0, refs: 0 }; any = true; }
+    }
+    return any ? { lines: keep, defs: defs, order: [], count: 0, prefix: "aw-fn" + (++fnSeq) + "-" } : null;
   }
 
   /** Splits a prompt into the #51 session header, the #37b route line and what you typed. */
@@ -322,8 +405,28 @@
     return true;
   }
 
+  /** Splits plain text at $...$ maths (GitHub's rules): [{text}|{tex}], or null when there is none. */
+  function dollarMath(text) {
+    var out = [], last = 0, m, re = new RegExp(DOLLAR_RE.source, "g");
+    while ((m = re.exec(text))) {
+      var start = m.index + m[1].length;
+      if (start > last) out.push({ text: text.slice(last, start) });
+      out.push({ tex: m[2] });
+      last = re.lastIndex;
+    }
+    if (!out.length) return null;
+    if (last < text.length) out.push({ text: text.slice(last) });
+    return out;
+  }
+  /** Outside libraries, loaded only when needed. Pinned versions + SRI hashes (sha256 of the exact files, 2026-12-04). */
+  var CDN = {
+    mermaid: { src: "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js", sri: "sha256-pDvBr9RG+cTMZqxd1F0C6NZeJvxTROwO94f4jW3bb54=" },
+    katex: { src: "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js", sri: "sha256-5r/l3uvUx8zScgVbq2O9OrLHO5B7bmoi01J0CoE4H9Q=" },
+    katexCss: { src: "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css", sri: "sha256-cXvJrnhTth8PdkVd3fDs1PUnp4P0LeKsJGhImcHEYlg=" }
+  };
+
   var api = { esc: esc, inline: inline, render: render, renderPrompt: renderPrompt, splitPrompt: splitPrompt, codeText: codeText, safeUrl: safeUrl,
-    fenceLangs: fenceLangs, highlight: highlight, EMOJI: EMOJI };
+    fenceLangs: fenceLangs, highlight: highlight, EMOJI: EMOJI, mathHtml: mathHtml, dollarMath: dollarMath, CDN: CDN };
   root.AgentGfm = api;
   if (cfg.gfmMarkdown === false) return;
 
@@ -505,6 +608,121 @@
     });
     return n;
   }
+  /* ---------- outside libraries (Mermaid, KaTeX): one <script> each, on first use ---------- */
+  var libs = {};
+  function loadLib(name, globalName, css) {
+    if (root[globalName]) return true;
+    var st = libs[name];
+    if (st) return false;
+    libs[name] = "loading";
+    if (css) {
+      var l = doc.createElement("link");
+      l.rel = "stylesheet"; l.href = CDN[css].src; l.integrity = CDN[css].sri; l.crossOrigin = "anonymous";
+      (doc.head || doc.documentElement).appendChild(l);
+    }
+    var s = doc.createElement("script");
+    s.src = CDN[name].src; s.integrity = CDN[name].sri; s.crossOrigin = "anonymous"; s.async = true;
+    s.onload = function () { libs[name] = root[globalName] ? "ready" : "failed"; schedule(); };
+    s.onerror = function () { libs[name] = "failed"; };
+    (doc.head || doc.documentElement).appendChild(s);
+    return false;
+  }
+  api.libs = libs;
+
+  /* Mermaid: ```mermaid blocks become diagrams; the code stays (hidden) behind a Code / Diagram button. */
+  var mmdQueue = Promise.resolve(), mmdSeq = 0, mmdInit = false;
+  function mermaidBlocks(scope) {
+    if (cfg.mermaid === false) return 0;
+    var n = 0, ready = null;
+    Array.prototype.forEach.call(scope.querySelectorAll("pre[data-lang='mermaid'], pre > code.language-mermaid"), function (el) {
+      var pre = el.tagName === "PRE" ? el : el.parentNode;
+      if (pre.closest && pre.closest(".aw-src, .aw-hdr")) return;
+      var text = codeText(pre).replace(/\s+$/, "");
+      if (!text.trim() || text.length > 50000 || pre.__awMmd === text) return;
+      if (ready === null) ready = loadLib("mermaid", "mermaid");
+      if (!ready) return;
+      pre.__awMmd = text;
+      n++;
+      mmdQueue = mmdQueue.then(function () { return drawMermaid(pre, text); }, function () {});
+    });
+    return n;
+  }
+  function drawMermaid(pre, text) {
+    var mm = root.mermaid;
+    if (!mmdInit) {
+      mmdInit = true;
+      var dark = doc.documentElement.getAttribute("data-theme") === "dark";
+      try { mm.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" }); } catch (e) {}
+    }
+    var id = "aw-mmd-" + (++mmdSeq);
+    return Promise.resolve().then(function () { return mm.render(id, text); }).then(function (res) {
+      if (pre.__awMmd !== text || !pre.parentNode) return;
+      var box = pre.previousSibling && pre.previousSibling.classList && pre.previousSibling.classList.contains("aw-mermaid") ? pre.previousSibling : null;
+      if (!box) {
+        box = doc.createElement("div");
+        box.className = "aw-mermaid";
+        pre.parentNode.insertBefore(box, pre);
+      }
+      box.innerHTML = '<button type="button" class="aw-mmdflip" title="Show the diagram code">Code</button>' + res.svg;
+      box.firstChild.addEventListener("click", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var code = pre.classList.toggle("aw-mmd-src") === false;
+        this.textContent = code ? "Diagram" : "Code";
+        this.title = code ? "Show the diagram" : "Show the diagram code";
+        box.classList.toggle("aw-mmd-off", code);
+      });
+      pre.classList.add("aw-mmd-src");
+      pre.classList.remove("aw-mmd-err");
+    }, function () {
+      // not valid Mermaid (or still being typed / streamed): keep the code; mermaid may leave an error node behind
+      var junk = doc.getElementById("d" + id) || doc.getElementById(id);
+      if (junk && junk.parentNode && !(junk.closest && junk.closest(".aw-mermaid"))) junk.parentNode.removeChild(junk);
+      var old = pre.previousSibling;
+      if (old && old.classList && old.classList.contains("aw-mermaid")) old.parentNode.removeChild(old);
+      pre.classList.remove("aw-mmd-src");
+      pre.classList.add("aw-mmd-err");
+    });
+  }
+
+  /* Maths: $...$ left as text in agent replies -> placeholders; then every placeholder -> KaTeX. */
+  function replyDollars(scope) {
+    if (cfg.math === false || cfg.mathDollar === false) return;
+    Array.prototype.forEach.call(scope.querySelectorAll(".webchat__bubble:not(.webchat__bubble--from-user) .webchat__render-markdown"), function (md) {
+      if (md.textContent.indexOf("$") < 0) return;
+      var walker = doc.createTreeWalker(md, 4 /* NodeFilter.SHOW_TEXT */, null), nodes = [], t;
+      while ((t = walker.nextNode())) {
+        if (t.data.indexOf("$") >= 0 && !(t.parentNode.closest && t.parentNode.closest("code, pre, a, math, .katex, .aw-math"))) nodes.push(t);
+      }
+      nodes.forEach(function (node) {
+        var parts = dollarMath(node.data);
+        if (!parts) return;
+        var frag = doc.createDocumentFragment();
+        parts.forEach(function (p) {
+          if (p.text != null) { frag.appendChild(doc.createTextNode(p.text)); return; }
+          var sp = doc.createElement("span");
+          sp.className = "aw-math"; sp.setAttribute("data-tex", p.tex); sp.textContent = "$" + p.tex + "$";
+          frag.appendChild(sp);
+        });
+        node.parentNode.replaceChild(frag, node);
+      });
+    });
+  }
+  function renderMaths(scope) {
+    if (cfg.math === false) return 0;
+    var els = scope.querySelectorAll(".aw-math:not(.aw-math-done)");
+    if (!els.length || !loadLib("katex", "katex", "katexCss")) return 0;
+    var n = 0;
+    Array.prototype.forEach.call(els, function (el) {
+      var tex = el.getAttribute("data-tex") || "", display = el.classList.contains("aw-math-d");
+      try {
+        root.katex.render(tex, el, { displayMode: display, throwOnError: false, trust: false, strict: "ignore", maxSize: 50, maxExpand: 500, output: "htmlAndMathml" });
+        n++;
+      } catch (e) { el.textContent = display ? "$$" + tex + "$$" : "$" + tex + "$"; }
+      el.classList.add("aw-math-done");
+    });
+    return n;
+  }
+
   function scan() {
     var n = 0;
     if (cfg.userMarkdown !== false) n += prompts(doc);
@@ -512,6 +730,9 @@
     taskLists(doc);
     n += copyButtons(doc);
     n += colourCode(doc);
+    n += mermaidBlocks(doc);
+    replyDollars(doc);
+    n += renderMaths(doc);
     return n;
   }
   api.scan = scan;

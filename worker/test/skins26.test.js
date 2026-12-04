@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { assertBalanced } from "./csscheck.js";
 
 const web = (f) => fs.readFileSync(new URL("../../web/" + f, import.meta.url), "utf8");
 
@@ -53,9 +54,7 @@ test("#26 skins.css: every new skin / layout has rules for light and dark; brace
     if (k !== "compact") assert.ok(css.includes('[data-skin="' + k + '"][data-theme="dark"]'), k + " has dark rules");
   }
   const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  let depth = 0;
-  for (const ch of noComments) { if (ch === "{") depth++; if (ch === "}") depth--; assert.ok(depth >= 0, "no stray }"); }
-  assert.equal(depth, 0, "braces balance");
+  assertBalanced(css, "skins26 skin CSS"); // braces match (strings + comments ignored, csscheck.js)
   assert.ok(!/@import|url\(/i.test(noComments), "no external fonts / images (Pages size + privacy)");
   assert.ok(css.includes("#awlooks"), "menu styles");
   // layouts fall back to one column on small screens

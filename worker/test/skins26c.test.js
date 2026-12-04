@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { assertBalanced } from "./csscheck.js";
 
 const web = (f) => fs.readFileSync(new URL("../../web/" + f, import.meta.url), "utf8");
 
@@ -65,9 +66,7 @@ test("#26 round 3 skins3.css: light + dark + prompt tint for every entry, braces
     assert.ok(css.includes('html.aw-gfm[data-skin="' + k + '"]'), k + " tints the prompt bubble");
   }
   const noComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  let depth = 0;
-  for (const ch of noComments) { if (ch === "{") depth++; if (ch === "}") depth--; assert.ok(depth >= 0, "no stray }"); }
-  assert.equal(depth, 0, "braces balance");
+  assertBalanced(css, "skins26c skin CSS"); // braces match (strings + comments ignored, csscheck.js)
   assert.ok(!/@import|url\(/i.test(noComments), "no external fonts / images");
   for (const k of ["split", "receipt"]) assert.ok(new RegExp("@media \\(min-width: \\d+px\\) \\{\\s*\\[data-skin=\"" + k + "\"\\]").test(css), k + " structure only on wide screens");
 });

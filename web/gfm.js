@@ -405,8 +405,28 @@
     return true;
   }
 
+  /** Splits plain text at $...$ maths (GitHub's rules): [{text}|{tex}], or null when there is none. */
+  function dollarMath(text) {
+    var out = [], last = 0, m, re = new RegExp(DOLLAR_RE.source, "g");
+    while ((m = re.exec(text))) {
+      var start = m.index + m[1].length;
+      if (start > last) out.push({ text: text.slice(last, start) });
+      out.push({ tex: m[2] });
+      last = re.lastIndex;
+    }
+    if (!out.length) return null;
+    if (last < text.length) out.push({ text: text.slice(last) });
+    return out;
+  }
+  /** Outside libraries, loaded only when needed. Pinned versions + SRI hashes (sha256 of the exact files, 2026-12-04). */
+  var CDN = {
+    mermaid: { src: "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js", sri: "sha256-pDvBr9RG+cTMZqxd1F0C6NZeJvxTROwO94f4jW3bb54=" },
+    katex: { src: "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js", sri: "sha256-5r/l3uvUx8zScgVbq2O9OrLHO5B7bmoi01J0CoE4H9Q=" },
+    katexCss: { src: "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css", sri: "sha256-cXvJrnhTth8PdkVd3fDs1PUnp4P0LeKsJGhImcHEYlg=" }
+  };
+
   var api = { esc: esc, inline: inline, render: render, renderPrompt: renderPrompt, splitPrompt: splitPrompt, codeText: codeText, safeUrl: safeUrl,
-    fenceLangs: fenceLangs, highlight: highlight, EMOJI: EMOJI };
+    fenceLangs: fenceLangs, highlight: highlight, EMOJI: EMOJI, mathHtml: mathHtml, dollarMath: dollarMath, CDN: CDN };
   root.AgentGfm = api;
   if (cfg.gfmMarkdown === false) return;
 
@@ -588,6 +608,121 @@
     });
     return n;
   }
+  /* ---------- outside libraries (Mermaid, KaTeX): one <script> each, on first use ---------- */
+  var libs = {};
+  function loadLib(name, globalName, css) {
+    if (root[globalName]) return true;
+    var st = libs[name];
+    if (st) return false;
+    libs[name] = "loading";
+    if (css) {
+      var l = doc.createElement("link");
+      l.rel = "stylesheet"; l.href = CDN[css].src; l.integrity = CDN[css].sri; l.crossOrigin = "anonymous";
+      (doc.head || doc.documentElement).appendChild(l);
+    }
+    var s = doc.createElement("script");
+    s.src = CDN[name].src; s.integrity = CDN[name].sri; s.crossOrigin = "anonymous"; s.async = true;
+    s.onload = function () { libs[name] = root[globalName] ? "ready" : "failed"; schedule(); };
+    s.onerror = function () { libs[name] = "failed"; };
+    (doc.head || doc.documentElement).appendChild(s);
+    return false;
+  }
+  api.libs = libs;
+
+  /* Mermaid: ```mermaid blocks become diagrams; the code stays (hidden) behind a Code / Diagram button. */
+  var mmdQueue = Promise.resolve(), mmdSeq = 0, mmdInit = false;
+  function mermaidBlocks(scope) {
+    if (cfg.mermaid === false) return 0;
+    var n = 0, ready = null;
+    Array.prototype.forEach.call(scope.querySelectorAll("pre[data-lang='mermaid'], pre > code.language-mermaid"), function (el) {
+      var pre = el.tagName === "PRE" ? el : el.parentNode;
+      if (pre.closest && pre.closest(".aw-src, .aw-hdr")) return;
+      var text = codeText(pre).replace(/\s+$/, "");
+      if (!text.trim() || text.length > 50000 || pre.__awMmd === text) return;
+      if (ready === null) ready = loadLib("mermaid", "mermaid");
+      if (!ready) return;
+      pre.__awMmd = text;
+      n++;
+      mmdQueue = mmdQueue.then(function () { return drawMermaid(pre, text); }, function () {});
+    });
+    return n;
+  }
+  function drawMermaid(pre, text) {
+    var mm = root.mermaid;
+    if (!mmdInit) {
+      mmdInit = true;
+      var dark = doc.documentElement.getAttribute("data-theme") === "dark";
+      try { mm.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "default" }); } catch (e) {}
+    }
+    var id = "aw-mmd-" + (++mmdSeq);
+    return Promise.resolve().then(function () { return mm.render(id, text); }).then(function (res) {
+      if (pre.__awMmd !== text || !pre.parentNode) return;
+      var box = pre.previousSibling && pre.previousSibling.classList && pre.previousSibling.classList.contains("aw-mermaid") ? pre.previousSibling : null;
+      if (!box) {
+        box = doc.createElement("div");
+        box.className = "aw-mermaid";
+        pre.parentNode.insertBefore(box, pre);
+      }
+      box.innerHTML = '<button type="button" class="aw-mmdflip" title="Show the diagram code">Code</button>' + res.svg;
+      box.firstChild.addEventListener("click", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var code = pre.classList.toggle("aw-mmd-src") === false;
+        this.textContent = code ? "Diagram" : "Code";
+        this.title = code ? "Show the diagram" : "Show the diagram code";
+        box.classList.toggle("aw-mmd-off", code);
+      });
+      pre.classList.add("aw-mmd-src");
+      pre.classList.remove("aw-mmd-err");
+    }, function () {
+      // not valid Mermaid (or still being typed / streamed): keep the code; mermaid may leave an error node behind
+      var junk = doc.getElementById("d" + id) || doc.getElementById(id);
+      if (junk && junk.parentNode && !(junk.closest && junk.closest(".aw-mermaid"))) junk.parentNode.removeChild(junk);
+      var old = pre.previousSibling;
+      if (old && old.classList && old.classList.contains("aw-mermaid")) old.parentNode.removeChild(old);
+      pre.classList.remove("aw-mmd-src");
+      pre.classList.add("aw-mmd-err");
+    });
+  }
+
+  /* Maths: $...$ left as text in agent replies -> placeholders; then every placeholder -> KaTeX. */
+  function replyDollars(scope) {
+    if (cfg.math === false || cfg.mathDollar === false) return;
+    Array.prototype.forEach.call(scope.querySelectorAll(".webchat__bubble:not(.webchat__bubble--from-user) .webchat__render-markdown"), function (md) {
+      if (md.textContent.indexOf("$") < 0) return;
+      var walker = doc.createTreeWalker(md, 4 /* NodeFilter.SHOW_TEXT */, null), nodes = [], t;
+      while ((t = walker.nextNode())) {
+        if (t.data.indexOf("$") >= 0 && !(t.parentNode.closest && t.parentNode.closest("code, pre, a, math, .katex, .aw-math"))) nodes.push(t);
+      }
+      nodes.forEach(function (node) {
+        var parts = dollarMath(node.data);
+        if (!parts) return;
+        var frag = doc.createDocumentFragment();
+        parts.forEach(function (p) {
+          if (p.text != null) { frag.appendChild(doc.createTextNode(p.text)); return; }
+          var sp = doc.createElement("span");
+          sp.className = "aw-math"; sp.setAttribute("data-tex", p.tex); sp.textContent = "$" + p.tex + "$";
+          frag.appendChild(sp);
+        });
+        node.parentNode.replaceChild(frag, node);
+      });
+    });
+  }
+  function renderMaths(scope) {
+    if (cfg.math === false) return 0;
+    var els = scope.querySelectorAll(".aw-math:not(.aw-math-done)");
+    if (!els.length || !loadLib("katex", "katex", "katexCss")) return 0;
+    var n = 0;
+    Array.prototype.forEach.call(els, function (el) {
+      var tex = el.getAttribute("data-tex") || "", display = el.classList.contains("aw-math-d");
+      try {
+        root.katex.render(tex, el, { displayMode: display, throwOnError: false, trust: false, strict: "ignore", maxSize: 50, maxExpand: 500, output: "htmlAndMathml" });
+        n++;
+      } catch (e) { el.textContent = display ? "$$" + tex + "$$" : "$" + tex + "$"; }
+      el.classList.add("aw-math-done");
+    });
+    return n;
+  }
+
   function scan() {
     var n = 0;
     if (cfg.userMarkdown !== false) n += prompts(doc);
@@ -595,6 +730,9 @@
     taskLists(doc);
     n += copyButtons(doc);
     n += colourCode(doc);
+    n += mermaidBlocks(doc);
+    replyDollars(doc);
+    n += renderMaths(doc);
     return n;
   }
   api.scan = scan;

@@ -1,6 +1,8 @@
 /* agent-webchat: Web Chat version compatibility (2026-11-30, owner: "be robust and support all versions of the CDN").
- * The page may get any Web Chat build: the pinned npm 4.19.2 (jsDelivr, then unpkg), the botframework CDN's /latest/
- * (4.18.0 on 2026-12-08), or the unpkg 4.18.1 fallback. Our CSS and scripts select Web Chat's 4.17 / 4.18 class names (webchat__bubble, ...).
+ * The page may get any Web Chat build: the pinned botframework 4.18.0, the CDN's /latest/ (4.18.0 on 2026-12-08), or the
+ * unpkg 4.18.1 / jsDelivr 4.18.0 fallbacks; a 4.19+ build may still arrive (cache, a future pin).
+ * 2026-12-08: npm 4.19.x bundles FREEZE window.WebChat; page scripts that wrap createStore / createDirectLine /
+ * renderWebChat would throw, so this file first swaps in a writable copy (same functions) when needed. Our CSS and scripts select Web Chat's 4.17 / 4.18 class names (webchat__bubble, ...).
  * From 4.19.0 several components use CSS modules instead and put two tokens on each element: a readable local name and
  * a hashed one, e.g. class="bubble w1a2b3_bubble" where 4.18 had class="webchat__bubble".
  * This script watches the page and, on any element that carries such a pair, also adds the old name
@@ -14,7 +16,16 @@
   // local names whose old "webchat__" form our code depends on (blocks; their __elements and --modifiers follow)
   var BLOCKS = ["bubble", "stacked-layout", "text-content", "render-markdown", "activity-status", "activity-status-slot",
     "fileContent"]; // fileContent: #104 (attachment name colour in your own bubble)
-  var state = { version: "", classes: "unknown", aliased: 0, on: cfg.wcCompat !== false };
+  var state = { version: "", classes: "unknown", aliased: 0, on: cfg.wcCompat !== false, writableCopy: false };
+  // A frozen / read-only Web Chat namespace (npm 4.19.x) -> a plain, writable copy with the same functions, so every later
+  // `W.createStore = function () {...}` wrapper works. Runs even with wcCompat: false (it is about our wrappers, not CSS).
+  (function () {
+    var W0 = window.WebChat;
+    if (!W0 || typeof W0 !== "object") return;
+    var d = Object.getOwnPropertyDescriptor(W0, "createStore");
+    if (!Object.isFrozen(W0) && Object.isExtensible(W0) && (!d || d.writable || d.set)) return;
+    try { window.WebChat = Object.assign({}, W0); state.writableCopy = window.WebChat !== W0; } catch (e) { /* leave as is */ }
+  })();
 
   function wanted(local) {
     for (var i = 0; i < BLOCKS.length; i++) {
@@ -118,7 +129,7 @@
     if (state.version && get("data-wc-version") !== state.version) h.setAttribute("data-wc-version", state.version);
   }
 
-  function info() { detectVersion(); detectClasses(); return { version: state.version, classes: state.classes, aliased: state.aliased, on: state.on }; }
+  function info() { detectVersion(); detectClasses(); return { version: state.version, classes: state.classes, aliased: state.aliased, on: state.on, writable_copy: state.writableCopy }; }
 
   window.AgentWC = { info: info, scan: scan, fix: fix, wanted: wanted, onMutations: onMutations };
   if (!state.on) return;

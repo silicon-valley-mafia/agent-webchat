@@ -8,10 +8,13 @@
   <link rel="stylesheet" href="group.css" />
   <link rel="stylesheet" href="gfm.css" />
   <script src="config.js"></script>
-  <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/4.19.2/webchat.js"></script>
+  <!-- Web Chat pinned 4.19.2 (research TODO #2/#28: "latest" changes under us). 2026-12-08 (real-browser check, interactive-runner
+       irun/web104-1): cdn.botframework.com/.../4.19.2/webchat.js is a 404 (BlobNotFound) and jsDelivr refuses 4.18.1 (403, package
+       over 150 MB), so the live page ran botframework /latest/ = 4.18.0. Now: npm 4.19.2 from jsDelivr, then unpkg, then the
+       botframework /latest/ (4.18.0), then npm 4.18.1 from unpkg. All four render with our CSS (wccompat.js aliases 4.19 classes). -->
+  <script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.19.2/dist/webchat.js"></script>
+  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://unpkg.com/botframework-webchat@4.19.2/dist/webchat.js"><\/script>');</script>
   <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"><\/script>');</script>
-  <!-- 2026-11-30: the botframework CDN is no longer updated; if neither loaded, the npm build of 4.18.1 from jsDelivr, then unpkg -->
-  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.1/dist/webchat.js"><\/script>');</script>
   <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://unpkg.com/botframework-webchat@4.18.1/dist/webchat.js"><\/script>');</script>
   <script src="wccompat.js"></script><!-- any Web Chat version: adds 4.17/4.18 class names to 4.19+ elements (wcCompat: false = off) -->
 </head>

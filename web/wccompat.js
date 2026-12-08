@@ -12,7 +12,8 @@
 (function () {
   var cfg = window.AGENT_WEBCHAT_CONFIG || {};
   // local names whose old "webchat__" form our code depends on (blocks; their __elements and --modifiers follow)
-  var BLOCKS = ["bubble", "stacked-layout", "text-content", "render-markdown", "activity-status", "activity-status-slot"];
+  var BLOCKS = ["bubble", "stacked-layout", "text-content", "render-markdown", "activity-status", "activity-status-slot",
+    "fileContent"]; // fileContent: #104 (attachment name colour in your own bubble)
   var state = { version: "", classes: "unknown", aliased: 0, on: cfg.wcCompat !== false };
 
   function wanted(local) {

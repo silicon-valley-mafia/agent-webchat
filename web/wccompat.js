@@ -1,6 +1,6 @@
 /* agent-webchat: Web Chat version compatibility (2026-11-30, owner: "be robust and support all versions of the CDN").
- * The page may get any Web Chat build: the pinned 4.19.2, the CDN's /latest/ (often 4.17.x), or the jsDelivr / unpkg
- * fallbacks (4.18.1). Our CSS and scripts select Web Chat's 4.17 / 4.18 class names (webchat__bubble, ...).
+ * The page may get any Web Chat build: the pinned npm 4.19.2 (jsDelivr, then unpkg), the botframework CDN's /latest/
+ * (4.18.0 on 2026-12-08), or the unpkg 4.18.1 fallback. Our CSS and scripts select Web Chat's 4.17 / 4.18 class names (webchat__bubble, ...).
  * From 4.19.0 several components use CSS modules instead and put two tokens on each element: a readable local name and
  * a hashed one, e.g. class="bubble w1a2b3_bubble" where 4.18 had class="webchat__bubble".
  * This script watches the page and, on any element that carries such a pair, also adds the old name

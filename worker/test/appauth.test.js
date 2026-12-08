@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, createPublicKey, verify } from "node:crypto";
-import { pemToPkcs8, appJwt, installationToken, withAppTokens, appStatus, _resetAppAuth } from "../src/appauth.js";
+import { pemToPkcs8, appJwt, installationToken, withAppTokens, appStatus, _resetAppAuth, quotaReport, _resetQuota } from "../src/appauth.js";
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PKCS1 = privateKey.export({ type: "pkcs1", format: "pem" });
@@ -111,7 +111,53 @@ test("withAppTokens: App failing -> PAT kept; APP_TOKENS=off -> no GitHub call a
 test("the Worker entry wires it in (after configEnv, skipped for OPTIONS) and /health reports it", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
-  assert.match(src, /import \{ withAppTokens, appStatus \} from "\.\/appauth\.js";/);
+  assert.match(src, /import \{ withAppTokens, appStatus, quotaReport \} from "\.\/appauth\.js";/);
+  assert.match(src, /searchParams\.get\("quota"\) === "1"\) j\.quota = await quotaReport\(env\)/);
   assert.match(src, /request\.method === "OPTIONS" \? envC : await withAppTokens\(envC\)/);
   assert.match(src, /j\.apps = appStatus\(env\);/);
+});
+
+// #148 part 2: quota display
+function fakeRateLimit(byToken) {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const tok = init.headers.Authorization.slice(7);
+    calls.push({ url, tok });
+    const v = byToken[tok];
+    if (!v) return new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 });
+    return Response.json({ resources: { core: { limit: v[0], remaining: v[1], used: v[0] - v[1], reset: 1796740000 } } });
+  };
+  return { fetchImpl, calls };
+}
+
+test("quotaReport: app vs pat per role, one look per distinct token, no token in the reply", async () => {
+  _resetQuota();
+  const gh = fakeRateLimit({ ghs_logsapp: [7550, 7000], ghp_owner: [5000, 2384] });
+  const q = await quotaReport({ LOG_REPO_TOKEN: "ghs_logsapp", ARTIFACT_REPO_TOKEN: "ghp_owner" }, { fetchImpl: gh.fetchImpl, now: NOW });
+  assert.deepEqual(q.logs, { kind: "app", remaining: 7000, limit: 7550, used: 550, reset: new Date(1796740000 * 1000).toISOString() });
+  assert.equal(q.artifacts.kind, "pat");
+  assert.equal(q.artifacts.remaining, 2384);
+  assert.ok(gh.calls.every((c) => c.url === "https://api.github.com/rate_limit"));
+  assert.ok(!JSON.stringify(q).includes("ghs_logsapp") && !JSON.stringify(q).includes("ghp_owner"));
+  // artifacts fall back to the logs token: looked up once, cached 60 s
+  _resetQuota();
+  const gh2 = fakeRateLimit({ ghp_owner: [5000, 4000] });
+  const env = { LOG_REPO_TOKEN: "ghp_owner" };
+  const a = await quotaReport(env, { fetchImpl: gh2.fetchImpl, now: NOW });
+  await quotaReport(env, { fetchImpl: gh2.fetchImpl, now: NOW + 59000 });
+  assert.equal(a.artifacts.remaining, 4000);
+  assert.equal(gh2.calls.length, 1, "same token, inside 60 s: one GitHub call");
+  await quotaReport(env, { fetchImpl: gh2.fetchImpl, now: NOW + 61000 });
+  assert.equal(gh2.calls.length, 2);
+});
+
+test("quotaReport: bad token -> error status, no token -> kind none, network failure -> unreachable", async () => {
+  _resetQuota();
+  const gh = fakeRateLimit({});
+  const q = await quotaReport({ LOG_REPO_TOKEN: "ghp_bad" }, { fetchImpl: gh.fetchImpl, now: NOW });
+  assert.deepEqual(q.logs, { kind: "pat", error: "GitHub 401" });
+  assert.deepEqual(await quotaReport({}, { fetchImpl: gh.fetchImpl, now: NOW }), { logs: { kind: "none" }, artifacts: { kind: "none" } });
+  _resetQuota();
+  const q2 = await quotaReport({ LOG_REPO_TOKEN: "ghp_x" }, { fetchImpl: async () => { throw new Error("dns"); }, now: NOW });
+  assert.deepEqual(q2.logs, { kind: "pat", error: "unreachable" });
 });

@@ -151,6 +151,43 @@ export async function withAppTokens(env, opts = {}) {
   return Object.keys(out).length ? { ...env, ...out } : env;
 }
 
+// ---- #148 part 2: quota display ------------------------------------------------------------------------------------
+// GET /rate_limit does not count against the limit. One look per token, cached 60 s per isolate (so /health?quota=1
+// can't be used to make many GitHub calls). Reports kind (app = installation token "ghs_", pat = anything else),
+// remaining / limit / used and the reset time - never the token.
+const QUOTA_TTL_MS = 60 * 1000;
+const quotaCache = new Map(); // token -> { at, v }
+export function _resetQuota() { quotaCache.clear(); }
+
+async function quotaOf(token, fetchImpl, now) {
+  const c = quotaCache.get(token);
+  if (c && now - c.at < QUOTA_TTL_MS) return c.v;
+  let v;
+  try {
+    const r = await fetchImpl(API + "/rate_limit", { headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": UA } });
+    const j = await r.json().catch(() => null);
+    const core = j && j.resources && j.resources.core;
+    v = r.ok && core
+      ? { remaining: core.remaining, limit: core.limit, used: core.used, reset: new Date(core.reset * 1000).toISOString() }
+      : { error: "GitHub " + r.status };
+  } catch (e) {
+    v = { error: "unreachable" };
+  }
+  quotaCache.set(token, { at: now, v });
+  return v;
+}
+
+/** {logs, artifacts}: per token in use after withAppTokens; the same token is looked up once. */
+export async function quotaReport(env, { fetchImpl = fetch, now = Date.now() } = {}) {
+  const kind = (t) => (String(t).startsWith("ghs_") ? "app" : "pat");
+  const out = {};
+  const roles = { logs: env && env.LOG_REPO_TOKEN, artifacts: env && (env.ARTIFACT_REPO_TOKEN || env.LOG_REPO_TOKEN) };
+  for (const [role, token] of Object.entries(roles)) {
+    out[role] = token ? { kind: kind(token), ...(await quotaOf(token, fetchImpl, now)) } : { kind: "none" };
+  }
+  return out;
+}
+
 /** For GET /health: "off" (not configured), "on" (last attempt worked) or "error" (falling back to the PAT). */
 export function appStatus(env) {
   const one = (role, id, key) => {

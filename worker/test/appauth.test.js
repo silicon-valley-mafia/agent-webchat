@@ -161,3 +161,48 @@ test("quotaReport: bad token -> error status, no token -> kind none, network fai
   const q2 = await quotaReport({ LOG_REPO_TOKEN: "ghp_x" }, { fetchImpl: async () => { throw new Error("dns"); }, now: NOW });
   assert.deepEqual(q2.logs, { kind: "pat", error: "unreachable" });
 });
+
+// TODO-6 #185: GitHub App installation tokens are now stateless, ghs_<APPID>_<JWT> (~520 characters, varies; two dots;
+// rollout complete 2026-10-02). The Worker must treat them as opaque: no truncation, no length/charset check,
+// and never echo them in /health?quota=1.
+const seg185 = (n) => Buffer.from("x".repeat(n)).toString("base64url");
+const STATELESS = `ghs_2631649_${seg185(30)}.${seg185(300)}.${seg185(80)}`; // fake, shaped like GitHub's description
+const NOW185 = Date.parse("2026-12-09T00:00:00Z");
+
+function fakeStatelessGitHub() {
+  const auths = [];
+  const fetchImpl = async (url, init) => {
+    auths.push(init.headers.Authorization);
+    if (url.includes("/app/installations?")) return Response.json([{ id: 42, account: { login: "silicon-valley-mafia" } }]);
+    if (url.endsWith("/app/installations/42/access_tokens")) return Response.json({ token: STATELESS, expires_at: new Date(NOW185 + 3600000).toISOString() });
+    if (url.endsWith("/rate_limit")) return Response.json({ resources: { core: { limit: 7600, remaining: 7500, used: 100, reset: 1796740000 } } });
+    return new Response("{}", { status: 404 });
+  };
+  return { fetchImpl, auths };
+}
+
+test("#185: fake stateless token has GitHub's shape: ghs_ prefix, two dots, longer than 400 characters", () => {
+  assert.ok(STATELESS.startsWith("ghs_") && STATELESS.split(".").length === 3 && STATELESS.length > 400);
+});
+
+test("#185: a stateless installation token passes through installationToken and withAppTokens byte for byte", async () => {
+  _resetAppAuth();
+  const gh = fakeStatelessGitHub();
+  assert.equal(await installationToken("logs", "1", PKCS1, "silicon-valley-mafia", { fetchImpl: gh.fetchImpl, now: NOW185 }), STATELESS);
+  _resetAppAuth();
+  const env = { LOG_REPO: "silicon-valley-mafia/agent-webchat-logs", LOG_REPO_TOKEN: "pat", LOGS_APP_ID: "1", LOGS_APP_KEY: PKCS1 };
+  const out = await withAppTokens(env, { fetchImpl: gh.fetchImpl, now: NOW185 });
+  assert.equal(out.LOG_REPO_TOKEN, STATELESS);
+  assert.equal(out.LOG_REPO_TOKEN.length, STATELESS.length, "never truncated");
+});
+
+test("#185: quotaReport counts a stateless token as an App token and never echoes it", async () => {
+  _resetQuota();
+  const gh = fakeStatelessGitHub();
+  const q = await quotaReport({ LOG_REPO_TOKEN: STATELESS }, { fetchImpl: gh.fetchImpl, now: NOW185 });
+  assert.equal(q.logs.kind, "app");
+  assert.equal(q.logs.remaining, 7500);
+  assert.equal(gh.auths.at(-1), "Bearer " + STATELESS, "sent whole in the Authorization header");
+  const s = JSON.stringify(q);
+  assert.ok(!s.includes(STATELESS) && !s.includes(STATELESS.slice(0, 40)) && !s.includes(seg185(300).slice(0, 40)));
+});

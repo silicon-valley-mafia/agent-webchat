@@ -37,7 +37,7 @@ import { handleFeedback } from "./feedback.js"; // TODO #69
 import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
 import { poolOn, poolStatus } from "./pool.js"; // TODO #70 (artifacts repo pool)
 import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
-import { withAppTokens, appStatus } from "./appauth.js"; // TODO-6 #148 (the web chat's own GitHub Apps)
+import { withAppTokens, appStatus, quotaReport } from "./appauth.js"; // TODO-6 #148 (the web chat's own GitHub Apps)
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -571,6 +571,8 @@ export default {
       // TODO #52 / #53: is the config repo in use, and is it readable? (no names, no contents)
       j.config = !cfg0 || cfg0.off ? "off" : cfg0.error ? "error" : cfg0.stale ? "stale" : "on";
       j.apps = appStatus(env); // TODO-6 #148: {logs, ops}: off / on / error (error = falling back to the PAT)
+      // TODO-6 #148 part 2: ?quota=1 -> remaining GitHub requests per token in use (app / pat), cached 60 s, no tokens
+      if (url.searchParams.get("quota") === "1") j.quota = await quotaReport(env);
       if (url.searchParams.get("repos") === "1") {
         j.repos = await repoCheck(env); // TODO #52 part 2
         // TODO #70: each pool repo in order: readable + size in MB (no names)

@@ -18,7 +18,8 @@ window.AGENT_WEBCHAT_CONFIG = {
   // Features
   voice: true,                // microphone button (Chrome / Edge speech recognition)
   notifications: true,        // 🔔 button: desktop notification when the agent replies in a background tab
-  multilineInput: true,       // Enter sends, Shift+Enter adds a new line
+  multilineInput: true,       // Enter sends, Shift+Enter adds a new line (desktop; see mobileEnterNewline for phones)
+  mobileEnterNewline: true,   // web/mobileenter.js - phones/tablets (touch keyboard): Enter adds a new line, Send / Ctrl+Enter sends (#146)
   expandedRecentReplies: 3,   // the latest N agent replies are shown in full; older long ones are collapsed
   escapeAngleBrackets: true,  // show "<id>"-style text in replies instead of letting it vanish
   exactTimeOnHover: true,     // web/timestamps.js - hover "5 minutes ago" to see the exact date and time (TODO #36)

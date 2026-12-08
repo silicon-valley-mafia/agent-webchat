@@ -123,16 +123,21 @@ test("wccompat: every webchat__ class our code uses is either aliased for 4.19 o
 });
 
 test("pages: Web Chat fallbacks for every CDN build, then wccompat.js, on index.html and group.html", () => {
+  // 2026-12-08: botframework .../4.19.2/webchat.js = 404 and jsDelivr 4.18.1 = 403 (checked in a real browser), so the pin
+  // is the npm 4.19.2 build: jsDelivr -> unpkg -> botframework /latest/ -> unpkg 4.18.1.
   for (const page of ["index.html", "group.html"]) {
     const h = web(page);
     const at = (s) => h.indexOf(s);
-    const pinned = at("botframework-webchat/4.19.2/webchat.js");
-    const latest = at("botframework-webchat/latest/webchat.js");
-    const jsd = at("cdn.jsdelivr.net/npm/botframework-webchat@4.18.1/dist/webchat.js");
-    const unp = at("unpkg.com/botframework-webchat@4.18.1/dist/webchat.js");
+    const pinned = at('<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.19.2/dist/webchat.js"></script>');
+    const unp192 = at("unpkg.com/botframework-webchat@4.19.2/dist/webchat.js");
+    const latest = at("cdn.botframework.com/botframework-webchat/latest/webchat.js");
+    const unp181 = at("unpkg.com/botframework-webchat@4.18.1/dist/webchat.js");
     const compat = at('src="wccompat.js"');
-    assert.ok(pinned > 0 && pinned < latest && latest < jsd && jsd < unp && unp < compat, page + ": pinned -> latest -> jsDelivr -> unpkg -> wccompat");
+    assert.ok(pinned > 0 && pinned < unp192 && unp192 < latest && latest < unp181 && unp181 < compat, page + ": jsDelivr 4.19.2 -> unpkg 4.19.2 -> latest -> unpkg 4.18.1 -> wccompat");
     assert.ok(compat < at("</head>"), page + ": wccompat.js in <head>, before any page script");
     assert.equal(h.split("window.WebChat || document.write(").length - 1, 3, page + ": three fallbacks, each only if the previous failed");
+    // the two dead URLs must not come back
+    assert.equal(at("cdn.botframework.com/botframework-webchat/4.19.2/webchat.js"), -1, page + ": botframework 4.19.2 is a 404");
+    assert.equal(at("cdn.jsdelivr.net/npm/botframework-webchat@4.18.1"), -1, page + ": jsDelivr refuses 4.18.1 (403)");
   }
 });

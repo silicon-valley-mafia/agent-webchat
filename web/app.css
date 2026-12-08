@@ -63,7 +63,8 @@ header button:disabled { opacity: .5; cursor: default; }
 #chatwrap .webchat__bubble:not(.webchat__bubble--from-user) a { color: var(--link); }
 #chatwrap .webchat__bubble:not(.webchat__bubble--from-user) a:visited { color: var(--link-visited); }
 #chatwrap .webchat__bubble:not(.webchat__bubble--from-user) a:hover { text-decoration-thickness: 2px; }
-#chatwrap .webchat__bubble--from-user a, #chatwrap .webchat__bubble--from-user a:visited { color: #ffffff; text-decoration: underline; }
+/* #104: links in your own bubble use the bubble's own text colour (was #ffffff: invisible on light user bubbles) */
+#chatwrap .webchat__bubble--from-user a, #chatwrap .webchat__bubble--from-user a:visited { color: inherit; text-decoration: underline; }
 
 /* TODO #24(b): tables in replies scroll sideways instead of squeezing letters into columns */
 #chatwrap .webchat__bubble table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }

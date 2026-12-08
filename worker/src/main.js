@@ -37,6 +37,7 @@ import { handleFeedback } from "./feedback.js"; // TODO #69
 import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
 import { poolOn, poolStatus } from "./pool.js"; // TODO #70 (artifacts repo pool)
 import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
+import { withAppTokens, appStatus } from "./appauth.js"; // TODO-6 #148 (the web chat's own GitHub Apps)
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -540,7 +541,9 @@ export default {
     const url = new URL(request.url);
     // TODO #52 / #53: apply the config repo (agents, repos, hashed codes) once per request; see configEnv().
     const cfg0 = request.method === "OPTIONS" ? null : await loadConfig(rawEnv);
-    const env = cfg0 ? await configEnv(rawEnv, cfg0, request.headers.get("X-Access-Code") || "") : rawEnv;
+    const envC = cfg0 ? await configEnv(rawEnv, cfg0, request.headers.get("X-Access-Code") || "") : rawEnv;
+    // TODO-6 #148: App installation tokens replace LOG_REPO_TOKEN / ARTIFACT_REPO_TOKEN when the Apps are set up; PAT otherwise.
+    const env = request.method === "OPTIONS" ? envC : await withAppTokens(envC);
     const registry = agentRegistry(env);
     const env0 = baseEnv(env, registry);
     // TODO #7: code expiry + per-person rate limit (config people.<slug>.expires / ratePerMin), for every route
@@ -567,6 +570,7 @@ export default {
       j.agents = registry.length;
       // TODO #52 / #53: is the config repo in use, and is it readable? (no names, no contents)
       j.config = !cfg0 || cfg0.off ? "off" : cfg0.error ? "error" : cfg0.stale ? "stale" : "on";
+      j.apps = appStatus(env); // TODO-6 #148: {logs, ops}: off / on / error (error = falling back to the PAT)
       if (url.searchParams.get("repos") === "1") {
         j.repos = await repoCheck(env); // TODO #52 part 2
         // TODO #70: each pool repo in order: readable + size in MB (no names)

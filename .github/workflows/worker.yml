@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node --test test/token.test.js test/log.test.js test/features.test.js test/artifact.test.js test/files.test.js test/ui.test.js test/pages.test.js test/voice.test.js test/agents.test.js test/turns.test.js test/stop.test.js test/group.test.js test/agentlogs.test.js test/rail.test.js test/replies.test.js test/owners.test.js test/role.test.js test/preflight.test.js test/repofile.test.js test/route.test.js test/agentuploads.test.js test/config.test.js test/copyprompt.test.js test/config53.test.js test/save.test.js test/attach5.test.js test/pin.test.js test/received.test.js test/received87b.test.js test/routecheck.test.js test/rescue87.test.js test/gfm-extras.test.js test/csscheck.test.js test/ciwf.test.js
+      - run: node --test test/token.test.js test/log.test.js test/features.test.js test/artifact.test.js test/files.test.js test/ui.test.js test/pages.test.js test/voice.test.js test/agents.test.js test/turns.test.js test/stop.test.js test/group.test.js test/agentlogs.test.js test/rail.test.js test/replies.test.js test/owners.test.js test/role.test.js test/preflight.test.js test/repofile.test.js test/route.test.js test/agentuploads.test.js test/config.test.js test/copyprompt.test.js test/config53.test.js test/save.test.js test/attach5.test.js test/pin.test.js test/received.test.js test/received87b.test.js test/routecheck.test.js test/rescue87.test.js test/gfm-extras.test.js test/csscheck.test.js test/ciwf.test.js test/appauth.test.js
 
   deploy:
     needs: test
@@ -43,6 +43,7 @@ jobs:
       HAS_OWNER_FILES: ${{ secrets.OWNER_FILES != '' }}
       HAS_SYSTEM_PAT: ${{ secrets.AGENT_SYSTEM_PAT != '' }}
       HAS_AGENT_SECRETS: ${{ secrets.AGENT_SECRETS != '' }}
+      HAS_APPS: ${{ secrets.LOGS_APP_KEY != '' || secrets.OPS_APP_KEY != '' }}
     steps:
       - uses: actions/checkout@v7
       - name: Skip notice
@@ -134,6 +135,27 @@ jobs:
         run: |
           printf '%s' "$AGENT_SECRETS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const o=JSON.parse(s);if(!o||typeof o!=="object"||Array.isArray(o))throw 0;const k=Object.keys(o);for(const n of k){if(!/^[A-Z][A-Z0-9_]{0,63}$/.test(n))throw "bad name "+n;if(typeof o[n]!=="string"||!o[n])throw n+" is empty"}console.log("AGENT_SECRETS OK: "+k.length+" named secrets ("+k.join(", ")+")")}catch(e){console.error("AGENT_SECRETS must be JSON like {\"DL_SPARK\":\"<Direct Line secret>\"}: "+(typeof e==="string"?e:"not a JSON object"));process.exit(1)}})'
           printf '%s' "$AGENT_SECRETS" | npx --yes wrangler@3 secret put AGENT_SECRETS
+      - name: Set the web chat's own GitHub Apps (TODO-6 #148)
+        if: env.CF_TOKEN != '' && env.HAS_APPS == 'true'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LOGS_APP_ID: ${{ secrets.LOGS_APP_ID }}
+          LOGS_APP_KEY: ${{ secrets.LOGS_APP_KEY }}
+          OPS_APP_ID: ${{ secrets.OPS_APP_ID }}
+          OPS_APP_KEY: ${{ secrets.OPS_APP_KEY }}
+        run: |
+          for app in LOGS OPS; do
+            id_var="${app}_APP_ID"; key_var="${app}_APP_KEY"
+            id="${!id_var}"; key="${!key_var}"
+            if [ -z "$key" ]; then echo "$app App: off (no ${app}_APP_KEY)"; continue; fi
+            if ! printf '%s' "$id" | grep -Eq '^[0-9]{1,12}$'; then echo "${app}_APP_ID must be the App's number (App settings > General > App ID)" >&2; exit 1; fi
+            if ! printf '%s' "$key" | grep -q 'PRIVATE KEY-----'; then echo "${app}_APP_KEY must be the whole .pem file (BEGIN ... PRIVATE KEY)" >&2; exit 1; fi
+            printf '%s' "$id" | npx --yes wrangler@3 secret put "${app}_APP_ID"
+            printf '%s' "$key" | npx --yes wrangler@3 secret put "${app}_APP_KEY"
+            echo "$app App: set"
+          done
       - name: Set owner's Insert file allow-list (TODO #37a)
         if: env.CF_TOKEN != '' && env.HAS_OWNER_FILES == 'true'
         working-directory: worker

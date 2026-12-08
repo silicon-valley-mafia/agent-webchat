@@ -14,14 +14,17 @@
   <link rel="stylesheet" href="skins4.css" /><!-- #26 round 4: 10 more skins + 7 more layouts -->
   <link rel="stylesheet" href="skins-a11y.css" /><!-- #26 audit: contrast + accessibility fixes for rounds 1-3, menu, phones; keep LAST -->
   <script src="config.js"></script>
-  <!-- Web Chat pinned 4.19.2 (research TODO #2/#28: "latest" changes under us). 2026-12-08 (real-browser check, interactive-runner
-       irun/web104-1): cdn.botframework.com/.../4.19.2/webchat.js is a 404 (BlobNotFound) and jsDelivr refuses 4.18.1 (403, package
-       over 150 MB), so the live page ran botframework /latest/ = 4.18.0. Now: npm 4.19.2 from jsDelivr, then unpkg, then the
-       botframework /latest/ (4.18.0), then npm 4.18.1 from unpkg. All four render with our CSS (wccompat.js aliases 4.19 classes). -->
-  <script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.19.2/dist/webchat.js"></script>
-  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://unpkg.com/botframework-webchat@4.19.2/dist/webchat.js"><\/script>');</script>
+  <!-- Web Chat pinned 4.18.0 (research TODO #2/#28: "latest" changes under us). Checked in a real browser 2026-12-08
+       (interactive-runner irun/web104-1 + irun/webchat-live-1): botframework .../4.19.2/ and .../4.18.1/ do not exist (404),
+       jsDelivr refuses 4.18.1 (403, package > 150 MB), and the npm 4.19.x bundle FREEZES window.WebChat, so our wrappers
+       (role/verify/voice/turns/route/thinking/stop/header/timestamps/extras) threw "Cannot assign to read only property"
+       (wccompat.js now hands them a writable copy, but 4.19 stays untested with a real conversation). 4.18.0 is what the
+       live page has run all along (botframework /latest/). Order: botframework 4.18.0 -> /latest/ -> unpkg 4.18.1 ->
+       jsDelivr 4.18.0; all four load, are writable and use the old class names. -->
+  <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/4.18.0/webchat.js"></script>
   <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"><\/script>');</script>
   <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://unpkg.com/botframework-webchat@4.18.1/dist/webchat.js"><\/script>');</script>
+  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.0/dist/webchat.js"><\/script>');</script>
   <script src="wccompat.js"></script><!-- any Web Chat version: adds 4.17/4.18 class names to 4.19+ elements (wcCompat: false = off) -->
 </head>
 <body>

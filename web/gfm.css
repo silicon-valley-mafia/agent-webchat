@@ -180,3 +180,15 @@ html.aw-agentcolor:not([data-skin="contrast"]) #chatwrap .webchat__bubble:not(.w
 .webchat__bubble > .aw-ptools .aw-ptool { align-self: flex-start; }
 /* rendered prompt: same inner padding as Web Chat's own text */
 .aw-prompt { padding: 8px 12px; }
+
+/* #104: an attachment in YOUR bubble (file name, size, download icon) uses the bubble's own text colour.
+   Web Chat paints the file name and icon in the accent colour, which IS the user bubble colour in the default skin
+   (contrast 1:1 = an empty blue box). Every skin's user text colour passes 4.5:1 on its bubble (audit26).
+   Covers Web Chat <= 4.19.2 (webchat__fileContent__*) and 4.19.3+ CSS-module names (class contains "fileContent");
+   "html:root body" keeps it above Web Chat's own 3-class rules. Both pages load this file. */
+html:root body .webchat__bubble.webchat__bubble--from-user :is(.webchat__fileContent, .webchat__fileContent *, [class*="fileContent"], [class*="fileContent"] *) {
+  color: inherit;
+}
+html:root body .webchat__bubble.webchat__bubble--from-user :is(.webchat__fileContent__buttonLink, [class*="fileContent__buttonLink"]):focus-visible {
+  outline: 2px solid currentColor; outline-offset: 2px;
+}

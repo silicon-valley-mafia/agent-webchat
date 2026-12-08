@@ -53,7 +53,8 @@ function page({ cfg = {}, boxes = [], store = null } = {}) {
   const window = {
     AGENT_WEBCHAT_CONFIG: { tokenEndpoint: "https://w.example/token", ...cfg },
     document,
-    getComputedStyle: () => ({ color: "rgb(1, 2, 3)" }),
+    // Real browser (2026-12-09): the button text colour is black, the skin colour is on the SVG fill.
+    getComputedStyle: () => ({ color: "rgb(0, 0, 0)", fill: window._fill || "rgb(22, 163, 74)" }),
     MutationObserver: function (cb) { this.observe = () => {}; window._mo = cb; },
     __agentWebchat: store ? { cur: () => ({ store }) } : undefined,
   };
@@ -72,10 +73,24 @@ test("#150 adds ONE Send button when the microphone took its place; none when We
   assert.equal(ours[0].className, "webchat__send-button aw-send", "Web Chat's class too, for app.js / starters.js");
   assert.equal(ours[0].getAttribute("aria-label"), "Send");
   assert.equal(ours[0].type, "button");
-  assert.equal(ours[0].style.color, "rgb(1, 2, 3)", "takes the microphone icon colour");
+  assert.equal(ours[0].style.color, "rgb(22, 163, 74)", "takes the icon FILL colour, not the black button text");
   assert.equal(pc.main.children.filter((c) => c.className.includes("aw-send")).length, 0, "Web Chat's own button kept alone");
   assert.equal(S.ensure(), 0, "idempotent: a second pass adds nothing");
   assert.equal(S.state().added, 1);
+});
+
+test("#150 colour follows a skin change; unusable colours ignored", () => {
+  const b = sendBox();
+  const { S, window } = page({ boxes: [b.box] });
+  const btn = b.main.children.find((c) => c.className.includes("aw-send"));
+  window._fill = "rgb(136, 192, 208)"; // another skin
+  S.ensure();
+  assert.equal(btn.style.color, "rgb(136, 192, 208)");
+  for (const bad of ["", "none", "transparent", "url(#g)", "rgba(0, 0, 0, 0)"]) assert.equal(S.usable(bad), false, bad);
+  assert.equal(S.usable("#16a34a"), true);
+  window._fill = "none"; // nothing usable: keep the last good colour
+  S.ensure();
+  assert.equal(btn.style.color, "rgb(136, 192, 208)");
 });
 
 test("#150 click submits through Web Chat's store; press keeps the keyboard open", () => {

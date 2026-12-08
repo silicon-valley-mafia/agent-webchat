@@ -9,7 +9,10 @@
  * added after the microphone. It carries Web Chat's own class (webchat__send-button) plus aw-send, so web/app.js
  * (staged files only -> send them) and web/starters.js (starter prompts press Send) find it like the real one.
  * A click submits through Web Chat's store (WEB_CHAT/SUBMIT_SEND_BOX), the normal path: queue, header, logging all apply.
- * Pressing it does not take the focus from the text box, so a phone keyboard stays open.
+ * Pressing it does not take the focus from the text box, so a phone keyboard stays open. Its colour is the skin's icon
+ * colour (read from the microphone / paperclip SVG fill) and follows a skin change.
+ * Proven in a real browser 2026-12-09 (interactive-runner irun/send150-1, Pixel 7 emulation, Web Chat 4.18.0): with
+ * speech on Web Chat renders NO send button (mic only); this adds one; Enter = new line; tap = sends both lines.
  * When Web Chat does show its own send button (voice off, browser without speech), nothing is added.
  * Off switch: alwaysSendButton: false in web/config.js. Console: AgentSendButton.state().
  */
@@ -56,14 +59,38 @@
     b.addEventListener("mousedown", keep);
     b.addEventListener("pointerdown", keep);
     b.addEventListener("click", function () { api.submit(); });
-    // Same colour as the microphone icon next to it (the skin's sendBoxButtonColor).
-    try {
-      // by attribute: 4.19 renamed the microphone class (CSS modules), the title / label stayed
-      var mic = box.querySelector("button[class*='icrophone'], button[title*='icrophone'], button[aria-label*='icrophone']");
-      var c = mic && root.getComputedStyle ? root.getComputedStyle(mic).color : "";
-      if (c) b.style.color = c;
-    } catch (e) { /* default colour */ }
     return b;
+  }
+
+  /** Is this a usable CSS colour (not none / transparent / a url())? */
+  api.usable = function (c) {
+    c = String(c || "").trim();
+    return !!c && c !== "none" && c !== "transparent" && !/^url\(/.test(c) && !/rgba\([^)]*,\s*0\)$/.test(c);
+  };
+  /**
+   * The skin's icon colour (styleOptions.sendBoxButtonColor). Web Chat paints its icons through the SVG FILL, not the
+   * button's text colour (real-browser check 2026-12-09: button colour was black while the icons were green).
+   * The microphone is found by attribute: 4.19 renamed its class (CSS modules), the title / label stayed.
+   */
+  api.iconColor = function (box) {
+    if (!root.getComputedStyle) return "";
+    var srcs = ["button[class*='icrophone'] svg", "button[title*='icrophone'] svg", "button[aria-label*='icrophone'] svg",
+      "button[class*='pload'] svg", "button[title*='pload'] svg", "button[title*='ttach'] svg", "button[aria-label*='ttach'] svg"];
+    for (var i = 0; i < srcs.length; i++) {
+      var svg = box.querySelector(srcs[i]);
+      if (!svg) continue;
+      var path = svg.querySelector ? svg.querySelector("path") : null;
+      // fill only: the SVG text colour is black in real browsers whatever the skin
+      var cands = [path && root.getComputedStyle(path).fill, root.getComputedStyle(svg).fill];
+      for (var j = 0; j < cands.length; j++) if (api.usable(cands[j])) return cands[j];
+    }
+    return "";
+  };
+  /** Re-colour our button (a skin change re-renders Web Chat's icons with a new colour). */
+  function paint(box) {
+    var ours = box.querySelector(".aw-send");
+    if (!ours) return;
+    try { var c = api.iconColor(box); if (c && ours.style.color !== c) ours.style.color = c; } catch (e) { /* keep */ }
   }
 
   /** Adds the button to every send box that lacks one. Returns how many were added. */
@@ -72,10 +99,12 @@
     var boxes = doc.querySelectorAll(".webchat__send-box"), n = 0;
     for (var i = 0; i < boxes.length; i++) {
       var box = boxes[i];
-      if (!api.needsButton(box)) continue;
-      var row = box.querySelector(".webchat__send-box__main") || box;
-      row.appendChild(makeButton(box));
-      n++; added++;
+      if (api.needsButton(box)) {
+        var row = box.querySelector(".webchat__send-box__main") || box;
+        row.appendChild(makeButton(box));
+        n++; added++;
+      }
+      paint(box);
     }
     return n;
   };

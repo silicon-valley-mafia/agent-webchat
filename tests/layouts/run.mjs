@@ -194,8 +194,15 @@ async function runOne(browser, dev, skin, theme) {
     const box = await page.$("#chatwrap .webchat__send-box textarea, #chatwrap .webchat__send-box input[type=text]");
     if (box) {
       await box.fill("Please check uart_tx.v on my phone - the very_long_identifier_that_should_wrap_or_scroll_sideways_12345 too");
-      await page.keyboard.press(kind === "pc" ? "Enter" : "Control+Enter");
-      await page.waitForFunction(() => window.__awFake && window.__awFake.sent > 0, null, { timeout: 5000 }).catch(() => res.warns.push("message not sent by keyboard"));
+      // a PC sends with Enter; on a phone / tablet Enter is a new line (#146), so tap the Send button like a person would
+      const how = kind === "pc" ? "Enter" : "the Send button";
+      if (kind === "pc") await page.keyboard.press("Enter");
+      else {
+        const send = page.locator("#chatwrap .webchat__send-box button.aw-send, #chatwrap .webchat__send-box button[aria-label='Send']").first();
+        if (await send.isVisible().catch(() => false)) await send.tap().catch(() => send.click());
+        else res.issues.push("no Send button to tap");
+      }
+      await page.waitForFunction(() => window.__awFake && window.__awFake.sent > 0, null, { timeout: 5000 }).catch(() => res.issues.push("message not sent with " + how));
       await page.waitForTimeout(600);
     }
     const m = await page.evaluate(measure);

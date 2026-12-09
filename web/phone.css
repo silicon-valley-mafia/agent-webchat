@@ -8,13 +8,15 @@ html.aw-phone #awmore { display: inline-flex; align-items: center; justify-conte
 /* ---- one slim top bar ---- */
 html.aw-phone #app header { flex-wrap: nowrap; padding: 4px 6px; gap: 6px; align-items: center; min-height: 44px; box-sizing: border-box; }
 html.aw-phone #app header .left { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; align-items: center; gap: 6px; overflow: hidden; }
+/* the shrink rules use the same "#app header .left >" prefix: a plain "html.aw-phone #workstate" lost to the flex:none
+   line and the Stop button was pushed off a 320 px screen (found by the layout check, TODO-6 #192) */
 html.aw-phone #app header .left > * { flex: none; }
-html.aw-phone #app header .left #title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
-html.aw-phone #app header .left:has(#agentpick:not([hidden])) #title { display: none; }
-html.aw-phone #agentpick { flex: 0 1 auto; min-width: 0; max-width: 48vw; }
+html.aw-phone #app header .left > #title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+html.aw-phone #app header .left:has(#agentpick:not([hidden])) > #title { display: none; }
+html.aw-phone #app header .left > #agentpick { flex: 0 1 auto; min-width: 48px; max-width: 42vw; }
 html.aw-phone #who, html.aw-phone #buildstamp, html.aw-phone #awroute { display: none; }
-html.aw-phone #workstate { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-html.aw-phone #stopbtn { flex: none; }
+html.aw-phone #app header .left > #workstate { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+html.aw-phone #app header .left > #stopbtn { flex: none; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
 
 /* ---- every other header button: inside the ⋮ panel ---- */
 html.aw-phone #app header .right { display: none; }

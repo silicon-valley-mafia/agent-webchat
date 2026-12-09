@@ -7,7 +7,7 @@
  * other scripts put it (header .right) - nothing is moved - and "⋮" shows that group as a drop-down panel. Message
  * buttons (Copy / Reuse / Resend ...) go under the bubble, code and long paths scroll sideways, staged files take
  * one row.
- *   Setting "📱 Phone layout": auto (default: on when the window is at most 700 px wide), on (always, also on a PC),
+ *   Setting "📱 Phone layout": auto (default: on when the window is at most 700 px wide or 500 px tall), on (always, also on a PC),
  *   off (never). The button cycles auto -> on -> off and is remembered per browser (localStorage aw-phone-layout).
  *   Off switch for everyone: phoneLayout: false in web/config.js ("on" / "off" / "auto" set the default).
  *
@@ -20,7 +20,8 @@
 (function (root) {
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
   var KEY = "aw-phone-layout";
-  var NARROW = "(max-width: 700px)";
+  // narrow OR short: a phone held sideways is ~860 x 360 - the full header took 38% of it (layout check #192)
+  var NARROW = "(max-width: 700px), (max-height: 500px)";
   var MODES = ["auto", "on", "off"];
 
   // ---------- pure helpers (worker/test/phone190.test.js) ----------

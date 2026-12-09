@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>People - agent web chat</title>
+  <link rel="stylesheet" href="people.css" />
+</head>
+<body>
+  <!-- TODO-6 #191: add / edit / remove web chat users (owner code only). Worker: POST /people (worker/src/peopleadmin.js). -->
+  <header>
+    <h1>👥 People</h1>
+    <a href="./" class="back">← Back to the chat</a>
+  </header>
+  <main>
+    <section id="signin" hidden>
+      <p>Owner access code (the one you use for the chat). It stays in this browser only.</p>
+      <form id="signinform"><input id="code" type="password" autocomplete="current-password" placeholder="Access code" required /> <button type="submit">Open</button></form>
+    </section>
+    <div id="msg" role="status" hidden></div>
+    <div id="newcode" hidden>
+      <h2>New access code for <span id="ncname"></span></h2>
+      <p>Shown <b>once</b> - copy it now and send it to the person. Only a fingerprint (hash) is stored, so nobody can read it back later; if it is lost, give the person a new code.</p>
+      <p><code id="nccode"></code> <button type="button" id="nccopy">📋 Copy code</button> <button type="button" id="ncmsg">📋 Copy invite message</button></p>
+      <button type="button" id="ncclose">Done</button>
+    </div>
+    <section id="list" hidden>
+      <div class="bar"><button type="button" id="addbtn" class="primary">+ Add person</button> <button type="button" id="reload">↻ Reload</button></div>
+      <table>
+        <thead><tr><th>Name</th><th>Agents</th><th>Limits</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <h3>Set in Worker secrets (read only here)</h3>
+      <p class="muted">These people are defined in the <code>ACCESS_CODE</code> / <code>ACCESS_CODES</code> secrets. Their names can't be reused here. To manage one here instead: add them here under the same name after removing them from the secret.</p>
+      <ul id="secret"></ul>
+    </section>
+    <form id="edit" hidden>
+      <h2 id="edittitle">Add person</h2>
+      <label>Name <input id="fname" maxlength="60" required placeholder="e.g. Ravi" /></label>
+      <p class="muted">Their logs folder: <code id="fslug">-</code></p>
+      <fieldset>
+        <legend>Agents they may open (tap to pick, or type ids separated by commas)</legend>
+        <div id="fchips" class="chips"></div>
+        <input id="fagents" placeholder="fyp, spark   (or * for every agent)" />
+      </fieldset>
+      <label>Opens first <select id="fdefault"><option value="">(first allowed)</option></select></label>
+      <label>Role <select id="frole"><option value="user">user</option><option value="readOnly">readOnly</option></select></label>
+      <details>
+        <summary>Limits (optional)</summary>
+        <label>Code stops working after (IST day) <input id="fexpires" type="date" /></label>
+        <label>Requests per minute <input id="frate" type="number" min="1" max="1000" placeholder="no own limit" /></label>
+        <label><input id="fuploads" type="checkbox" checked /> Save their uploaded files to GitHub</label>
+        <label>Largest file saved (MB) <input id="fupmax" type="number" min="1" max="100000" placeholder="no limit" /></label>
+      </details>
+      <label id="fnewcodewrap" hidden><input id="fnewcode" type="checkbox" /> Give a new access code (the old one stops working)</label>
+      <p id="fother" class="muted" hidden></p>
+      <div class="bar"><button type="submit" class="primary" id="fsave">Save</button> <button type="button" id="fcancel">Cancel</button></div>
+    </form>
+  </main>
+  <script src="config.js"></script>
+  <script src="people.js"></script>
+</body>
+</html>

@@ -39,6 +39,7 @@ import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> th
 import { poolOn, poolStatus, logsStatus, pickLogsRepo } from "./pool.js"; // TODO #70 (artifacts repo pool), TODO-6 #149 (logs fill)
 import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
 import { withAppTokens, appStatus, quotaReport } from "./appauth.js"; // TODO-6 #148 (the web chat's own GitHub Apps)
+import { handlePeople } from "./peopleadmin.js"; // TODO-6 #191 (👥 People page: add / edit / remove users)
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -287,7 +288,7 @@ function withAgentHeader(res) {
 }
 
 /** Paths handled here, not by index.js (they need their own CORS preflight). */
-export const OWN_ROUTES = new Set(["/agents", "/file", "/save", "/verify", "/feedback", "/thinking"]);
+export const OWN_ROUTES = new Set(["/agents", "/file", "/save", "/verify", "/feedback", "/thinking", "/people"]);
 
 function preflight(request, env) {
   const origin = originOf(request, env);
@@ -574,6 +575,7 @@ export default {
     if (url.pathname === "/verify") return handleVerify(request, env, originOf(request, env)); // TODO #62 (admin codes only)
     if (url.pathname === "/feedback") return handleFeedback(request, env, originOf(request, env)); // TODO #69 (one file per feedback)
     if (url.pathname === "/thinking") return handleThinking(request, env, ctx, registry); // TODO #3 (one file per reply)
+    if (url.pathname === "/people") return handlePeople(request, env, originOf(request, env), registry); // TODO-6 #191 (owner only)
     if (url.pathname === "/health") {
       const res = await worker.fetch(request, env0, ctx);
       const j = await res.json().catch(() => ({}));

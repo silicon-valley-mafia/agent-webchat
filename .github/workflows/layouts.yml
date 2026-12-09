@@ -1,0 +1,83 @@
+name: Phone + layout check
+
+# TODO-6 #192: the chat page in real browsers (Chromium + WebKit/Safari) at phone, tablet and PC sizes, in every skin
+# and layout, with a fake back end (no secrets). Script + checks: tests/layouts/run.mjs. Report in the run summary,
+# screenshots in the "layout-report" artifact (14 days).
+# On demand: Actions -> Phone + layout check -> Run workflow -> pick mode / device / look.
+on:
+  pull_request:
+    paths: ["web/**", "tests/layouts/**", ".github/workflows/layouts.yml"]
+  push:
+    branches: [main]
+    paths: ["web/**", "tests/layouts/**", ".github/workflows/layouts.yml"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "quick = every device in the default look + every look on Pixel 7 + every layout on a laptop; phones = every phone x every look; full = every device x every look"
+        type: choice
+        options: [quick, phones, full]
+        default: quick
+      device:
+        description: "Only this device (empty = all): Pixel 7, Galaxy S9+ (320 px), iPhone SE, iPhone 14 Pro Max, Pixel 7 landscape, iPad Mini, Narrow window 900, Laptop 1366, Desktop 1920"
+        required: false
+        default: ""
+      skin:
+        description: "Only this skin / layout key (empty = all), e.g. classic, compact, cards"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: layouts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  layouts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Week number (browser cache key)
+        id: wk
+        run: echo "wk=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-browsers-${{ runner.os }}-${{ steps.wk.outputs.wk }}
+      - name: Install Playwright (Chromium + WebKit)
+        run: |
+          npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1 >/dev/null
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Self-test (the checks must catch a page broken on purpose)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
+        run: BROWSERS=chromium node tests/layouts/run.mjs --mode selftest --out layout-selftest
+      - name: Run the checks
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
+          MODE: ${{ inputs.mode }}
+          DEVICE: ${{ inputs.device }}
+          SKIN: ${{ inputs.skin }}
+        run: |
+          args=(--mode "${MODE:-quick}" --out layout-report)
+          if [ -n "$DEVICE" ]; then args+=(--only "$DEVICE"); fi
+          if [ -n "$SKIN" ]; then args+=(--skin "$SKIN"); fi
+          set +e
+          node tests/layouts/run.mjs "${args[@]}"
+          code=$?
+          set -e
+          if [ -f layout-report/report.md ]; then cat layout-report/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "Screenshots: the layout-report artifact of this run." >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-report
+          path: layout-report
+          retention-days: 14
+          if-no-files-found: ignore

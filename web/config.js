@@ -22,6 +22,7 @@ window.AGENT_WEBCHAT_CONFIG = {
   mobileEnterNewline: true,   // web/mobileenter.js - phones/tablets (touch keyboard): Enter adds a new line, Send / Ctrl+Enter sends (#146)
   phoneLayout: "auto",        // web/phone.js #190: "auto" = slim top bar + ⋮ menu on screens up to 700 px, "on" = always, "off" / false = never (each browser can change it with 📱)
   pasteImageButton: true,     // web/phone.js #189: 📋 Paste image button on phones (reads an image from the clipboard); false = hidden
+  peopleButton: true,         // web/peoplelink.js #191: 👥 People button (owner code only) -> people.html: add / edit / remove users
   alwaysSendButton: true,     // web/sendbutton.js - a Send button on every device, also when the microphone takes its place (#150)
   expandedRecentReplies: 3,   // the latest N agent replies are shown in full; older long ones are collapsed
   escapeAngleBrackets: true,  // show "<id>"-style text in replies instead of letting it vanish

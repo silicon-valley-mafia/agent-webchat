@@ -178,7 +178,7 @@ function measure() {
 const slug = (s) => String(s).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
 let BASE = "";
 
-async function runOne(browser, dev, skin, theme) {
+async function runOne(browser, dev, skin, theme, css) {
   const { name, kind, defaultBrowserType, ...ctxOpts } = dev;
   const ctx = await browser.newContext({ ...ctxOpts, serviceWorkers: "block" });
   await ctx.route(WORKER + "/**", mockWorker);
@@ -189,6 +189,7 @@ async function runOne(browser, dev, skin, theme) {
   const res = { device: name, kind, skin, theme, browser: browser.__name, issues: [], warns: [] };
   try {
     await page.goto(BASE + "/", { waitUntil: "load", timeout: 45000 });
+    if (css) await page.addStyleTag({ content: css }); // --mode selftest: break the page on purpose
     await page.waitForSelector("#chatwrap .webchat__bubble", { timeout: 20000 }).catch(() => {});
     // send one message so a user bubble exists too
     const box = await page.$("#chatwrap .webchat__send-box textarea, #chatwrap .webchat__send-box input[type=text]");
@@ -237,6 +238,7 @@ async function runOne(browser, dev, skin, theme) {
       if (m.headerPct > 15) res.warns.push("top bar " + m.headerPct + "% of the screen");
       if (m.chatPct < 50) res.warns.push("chat only " + m.chatPct + "% of the screen");
     }
+    if (kind === "phone" && m.vh <= m.vw && m.headerPct > 25) res.warns.push("sideways: top bar " + m.headerPct + "% of the screen");
   } catch (e) {
     res.issues.push("run failed: " + String((e && e.message) || e).split("\n")[0].slice(0, 200));
   } finally {
@@ -266,6 +268,25 @@ async function main() {
   await probe.close();
   const skins = looks.skins.map((s) => s.key), layouts = looks.layouts.map((s) => s.key);
   const all = skins.concat(layouts);
+  if (MODE === "selftest") {
+    // the checks must FAIL on a page broken on purpose, else a green report means nothing
+    const dev = DEVICES[0];
+    const cases = [
+      { name: "unchanged page", css: "", want: true },
+      { name: "code block allowed to run off the screen", css: "#chatwrap .webchat__bubble pre,#chatwrap .webchat__bubble__content,#chatwrap .webchat__bubble{overflow:visible!important;max-width:none!important;white-space:pre!important;width:max-content!important}", want: false },
+      { name: "send box pushed below the screen", css: "#chatwrap .webchat__send-box{position:fixed!important;top:120vh!important}", want: false },
+    ];
+    let bad = 0;
+    for (const c of cases) {
+      const r = await runOne(pick(dev), dev, "classic", "light", c.css);
+      const pass = r.ok === c.want;
+      if (!pass) bad++;
+      console.log((pass ? "ok   " : "FAIL ") + "selftest: " + c.name + " -> " + (r.ok ? "passed" : "failed: " + r.issues.join("; ")) + " (wanted " + (c.want ? "pass" : "fail") + ")");
+    }
+    for (const b of Object.values(browsers)) await b.close();
+    srv.close();
+    process.exit(bad ? 2 : 0);
+  }
   const devs = DEVICES.filter((d) => !ONLY || d.name === ONLY);
   const byName = (n) => devs.find((d) => d.name === n);
   const jobs = [];

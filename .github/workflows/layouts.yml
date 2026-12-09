@@ -53,6 +53,10 @@ jobs:
         run: |
           npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1 >/dev/null
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium webkit
+      - name: Self-test (the checks must catch a page broken on purpose)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
+        run: BROWSERS=chromium node tests/layouts/run.mjs --mode selftest --out layout-selftest
       - name: Run the checks
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright

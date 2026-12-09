@@ -22,6 +22,8 @@ test("#190 phone layout: auto = narrow only, on = always, off = never, config fa
   assert.equal(P.pickMode("off", "on"), "off", "the browser's choice wins");
   assert.equal(P.pickMode("bogus", "bogus"), "auto");
   assert.deepEqual([P.nextMode("auto"), P.nextMode("on"), P.nextMode("off"), P.nextMode("x")], ["on", "off", "auto", "on"]);
+  assert.match(P.NARROW, /max-width: 700px/);
+  assert.match(P.NARROW, /max-height: 500px/, "#192: a phone held sideways gets the slim bar too");
 });
 
 test("#189 pasted image names: dated, safe extension", () => {

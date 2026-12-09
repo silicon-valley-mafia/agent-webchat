@@ -36,7 +36,7 @@ import { saveEnabled, saveExport } from "./save.js";
 import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
 import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
-import { poolOn, poolStatus, logsStatus } from "./pool.js"; // TODO #70 (artifacts repo pool), TODO-6 #149 (logs fill)
+import { poolOn, poolStatus, logsStatus, pickLogsRepo } from "./pool.js"; // TODO #70 (artifacts repo pool), TODO-6 #149 (logs fill)
 import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
 import { withAppTokens, appStatus, quotaReport } from "./appauth.js"; // TODO-6 #148 (the web chat's own GitHub Apps)
 
@@ -192,6 +192,15 @@ export async function configEnv(env, cfg, code) {
   if (d.repos && d.repos.artifactsWarnMB) out.ARTIFACT_POOL_WARN_MB = String(d.repos.artifactsWarnMB);
   if (d.repos && d.repos.agentFilesMaxMB !== undefined) out.AGENT_FILE_MAX_MB = String(d.repos.agentFilesMaxMB); // TODO-6 #87
   if (d.repos && d.repos.oldLogs) out.LOG_REPOS_OLD = d.repos.oldLogs.join(","); // #52 part 2: read only
+  // TODO-6 #149 step 2: a logs POOL - new logs go to the first repo with room; full ones are read like oldLogs.
+  if (d.repos && d.repos.logsPool) {
+    const pick = await pickLogsRepo(env, d.repos.logsPool);
+    out.LOG_REPO = pick.repo;
+    out.LOG_POOL = d.repos.logsPool.join(",");
+    if (pick.stuck) out.LOG_POOL_STUCK = "1";
+    const old = pick.full.concat(d.repos.oldLogs || []);
+    if (old.length) out.LOG_REPOS_OLD = old.join(",");
+  }
   const hashed = Object.entries(d.people).filter(([, e]) => e.codeHash);
   if (code && hashed.length && env.OWNER_PEPPER && !(await identify(env, code))) {
     const h = await hmacHex(env.OWNER_PEPPER, code);

@@ -7,7 +7,7 @@ import vm from "node:vm";
 import worker, { configEnv } from "../src/main.js";
 import { _resetRateLimiter } from "../src/index.js";
 import { normalizeConfig } from "../src/config.js";
-import { artifactPool, poolOn, resolvePoolRepo, pickArtifactRepo, poolStatus, logsStatus, _resetPoolCache } from "../src/pool.js";
+import { artifactPool, poolOn, resolvePoolRepo, pickArtifactRepo, poolStatus, logsStatus, pickLogsRepo, _resetPoolCache } from "../src/pool.js";
 
 const ORIGIN = "https://silicon-valley-mafia.github.io";
 const R1 = "o/art-1", R2 = "o/art-2", R3 = "o/art-3";
@@ -212,4 +212,52 @@ test("TODO-6 #149 step 1: logs repo fill level - levels, /token storage.logs for
     "⚠ Logs storage: agent-webchat-logs 1.1 GB - FULL (warning from 800 MB, full at 1000 MB) - add a new logs repo (agent-webchat-config docs/TODO-6.md #149).");
   const both = S.message({ warn: true, pool: [{ repo: "o/a-1", mb: 4200 }], maxMB: 4500, warnMB: 4000, logs: lg(900, "warn") });
   assert.ok(both.startsWith("⚠ Artifacts storage: a-1 4.1 GB") && both.includes(" ⚠ Logs storage: agent-webchat-logs 900 MB"), both);
+});
+
+test("TODO-6 #149 step 2: logs pool - first repo under the full limit gets new logs, full ones are read as old", async () => {
+  const A = "o/logs", B = "o/logs-2", C = "o/logs-3";
+  const c = normalizeConfig({ repos: { logs: [A, "bad name", B, A, C], oldLogs: ["o/ancient"] } });
+  assert.equal(c.repos.logs, A);
+  assert.deepEqual(c.repos.logsPool, [A, B, C]);
+  const one = normalizeConfig({ repos: { logs: [A] } });
+  assert.equal(one.repos.logs, A);
+  assert.equal(one.repos.logsPool, undefined, "one repo = no pool, no size reads");
+  assert.equal(normalizeConfig({ repos: { logs: A } }).repos.logsPool, undefined);
+  const e = { LOG_REPO_TOKEN: "t" };
+  setup({ [A]: 10 * MB, [B]: 0, [C]: 0 });
+  assert.deepEqual(await pickLogsRepo(e, [A, B, C]), { repo: A, full: [], stuck: false });
+  setup({ [A]: 1000 * MB, [B]: 0, [C]: 0 });
+  assert.deepEqual(await pickLogsRepo(e, [A, B, C]), { repo: B, full: [A], stuck: false }, "full is inclusive");
+  setup({ [A]: 999 * MB, [B]: 0 });
+  assert.equal((await pickLogsRepo(e, [A, B])).repo, A, "just under full stays");
+  setup({ [A]: 1000 * MB, [B]: 2000 * MB, [C]: 5 * MB });
+  assert.deepEqual(await pickLogsRepo(e, [A, B, C]), { repo: C, full: [A, B], stuck: false });
+  setup({ [A]: 1000 * MB, [B]: null, [C]: 0 });
+  assert.deepEqual(await pickLogsRepo(e, [A, B, C]), { repo: A, full: [], stuck: true }, "next unreadable -> stay, never write blind");
+  setup({ [A]: null, [B]: 0 });
+  assert.deepEqual(await pickLogsRepo(e, [A, B]), { repo: A, full: [], stuck: false }, "first unreadable = as today");
+  setup({ [A]: 1000 * MB, [B]: 1000 * MB });
+  assert.deepEqual(await pickLogsRepo(e, [A, B]), { repo: B, full: [A], stuck: true }, "all full -> last one, flagged");
+  setup({ [A]: 50 * MB, [B]: 0 });
+  assert.equal((await pickLogsRepo({ ...e, LOG_REPO_FULL_MB: "50" }, [A, B])).repo, B, "limit from LOG_REPO_FULL_MB");
+  // configEnv wires it: LOG_REPO = chosen, full ones (+ oldLogs) = LOG_REPOS_OLD, pool info in logsStatus
+  setup({ [A]: 1000 * MB, [B]: 3 * MB, [C]: 0 });
+  const out = await configEnv(env, { data: c }, "");
+  assert.equal(out.LOG_REPO, B);
+  assert.equal(out.LOG_REPOS_OLD, A + ",o/ancient");
+  assert.equal(out.LOG_POOL_STUCK, undefined);
+  const st = await logsStatus(out);
+  assert.equal(st.repo, B);
+  assert.equal(st.level, "ok");
+  assert.deepEqual(st.pool, { size: 3, index: 1, stuck: false });
+  setup({ [A]: 1000 * MB, [B]: null });
+  const stuck = await configEnv(env, { data: c }, "");
+  assert.equal(stuck.LOG_REPO, A);
+  assert.equal(stuck.LOG_POOL_STUCK, "1");
+  assert.equal((await logsStatus(stuck)).pool.stuck, true);
+  // no pool -> no size reads in configEnv, and logsStatus has no pool field
+  setup({ [A]: 1000 * MB });
+  const plain = await configEnv(env, { data: normalizeConfig({ repos: { logs: A } }) }, "");
+  assert.equal(sizeReads, 0);
+  assert.equal((await logsStatus(plain)).pool, undefined);
 });

@@ -84,7 +84,7 @@ const INIT = (skin, theme) => `(() => {
   function subject(has, val) {
     const subs = new Set();
     return {
-      subscribe(o) { if (typeof o === "function") o = { next: o }; subs.add(o); if (has && o.next) o.next(val); return { unsubscribe() { subs.delete(o); }, closed: false }; },
+      subscribe(o) { if (typeof o === "function") o = { next: o }; o = o || {}; subs.add(o); if (has && o.next) o.next(val); return { unsubscribe() { subs.delete(o); }, closed: false }; },
       next(v) { has = true; val = v; [...subs].forEach((s) => s.next && s.next(v)); }
     };
   }
@@ -104,7 +104,7 @@ const INIT = (skin, theme) => `(() => {
       postActivity(a) {
         const id = nid();
         return { subscribe(o) {
-          if (typeof o === "function") o = { next: o };
+          if (typeof o === "function") o = { next: o }; o = o || {};
           setTimeout(() => {
             o.next && o.next(id); o.complete && o.complete();
             act.next(Object.assign({}, a, { id, timestamp: stamp(), conversation: { id: conv } }));
@@ -159,7 +159,8 @@ function measure() {
     if (!vis(e)) continue;
     if (!railOpen && e.closest && e.closest("#rail")) continue; // the closed sidebar is parked off screen on purpose
     const r = e.getBoundingClientRect();
-    if ((r.right > vw + 2 || r.left < -2) && !scroller(e)) {
+    // fully off screen on the left (right < 0) = the usual "visually hidden" trick (Web Chat parks the microphone at -9999)
+    if ((r.right > vw + 2 || (r.left < -2 && r.right > 0)) && !scroller(e)) {
       offenders.push((e.id ? "#" + e.id : e.tagName.toLowerCase() + (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/).slice(0, 2).join(".") : "")) + " right=" + Math.round(r.right));
       if (offenders.length >= 5) break;
     }

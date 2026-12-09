@@ -27,6 +27,7 @@ import "./mobileenter146.test.js"; // #146 phones: Enter adds a new line in the 
 import "./sendbutton150.test.js"; // #150 a Send button on every device (also when the microphone takes its place)
 import "./attach104.test.js"; // #104 attachment name readable in your own bubble (every skin)
 import "./phone190.test.js"; // #187 sidebar closed on phones, #189 paste image, #190 phone layout
+import "./people191.test.js"; // #191 People page: add / edit / remove users (worker/src/peopleadmin.js)
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

@@ -13,8 +13,11 @@
  * People defined in the ACCESS_CODE / ACCESS_CODES secrets are listed read-only (the Worker can't change secrets),
  * and their names can't be reused (the secret wins, see configEnv in main.js).
  *
- * Writes: GitHub contents API with the same token that reads the config (CONFIG_TOKEN, else AGENT_SYSTEM_PAT, else
- * LOG_REPO_TOKEN) - it needs Contents: read and write on the config repo. Each change is one commit
+ * Writes: GitHub contents API, trying in order (the next one on 403/404 = no write access there):
+ *   1. PEOPLE_WRITE_TOKEN - optional secret: a fine-grained PAT with Contents: read and write on the config repo only;
+ *   2. the web chat's ops App (#148) - works once agent-webchat-config is added to that App's repository access;
+ *   3. the config read token (CONFIG_TOKEN, else AGENT_SYSTEM_PAT, else LOG_REPO_TOKEN) - usually read-only.
+ * Each change is one commit
  * "people: <op> <slug> (people page)". If someone else changed the file in between (409/422), the change is applied
  * again on the new copy (up to 3 tries), so parallel edits never overwrite each other. The Worker's config cache is
  * cleared right after a write, so the new person can sign in at once on this isolate (others: within CONFIG_TTL_SEC).
@@ -165,11 +168,21 @@ export function listView(raw, secret, registry) {
 function cfgWhere(env) {
   return { repo: env.CONFIG_REPO || env.LOG_REPO, branch: String(env.CONFIG_BRANCH || "").trim(), path: env.CONFIG_PATH || "config/people.json" };
 }
-function gh(env, url, init) {
+/** Tokens to try for a write, in order, without repeats (#191). ARTIFACT_REPO_TOKEN is the ops App's token (ghs_) when
+ *  withAppTokens() could get one; a PAT there is not used for this. */
+export function writeTokens(env) {
+  const out = [];
+  const add = (via, t) => { if (t && !out.some((x) => x.token === t)) out.push({ via, token: t }); };
+  add("PEOPLE_WRITE_TOKEN", env.PEOPLE_WRITE_TOKEN);
+  if (typeof env.ARTIFACT_REPO_TOKEN === "string" && env.ARTIFACT_REPO_TOKEN.indexOf("ghs_") === 0) add("ops App", env.ARTIFACT_REPO_TOKEN);
+  add("config token", configToken(env));
+  return out;
+}
+function gh(env, url, init, token) {
   return fetch(url, {
     ...init,
     headers: {
-      Authorization: "Bearer " + configToken(env),
+      Authorization: "Bearer " + (token || configToken(env)),
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "User-Agent": "agent-webchat-people",
@@ -218,17 +231,21 @@ async function writePeopleFile(env, raw, sha, message) {
   const w = cfgWhere(env);
   const body = { message, content: b64encode(JSON.stringify(raw, null, 2) + "\n"), branch: w.branch };
   if (sha) body.sha = sha;
-  let r;
-  try {
-    r = await gh(env, contentsUrl(w), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  } catch (e) {
-    return { error: "config_unreachable", status: 502 };
+  const tried = [];
+  for (const t of writeTokens(env)) {
+    let r;
+    try {
+      r = await gh(env, contentsUrl(w), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, t.token);
+    } catch (e) {
+      return { error: "config_unreachable", status: 502 };
+    }
+    if (r.status === 409 || r.status === 422) return { conflict: true };
+    if (r.status === 403 || r.status === 404) { tried.push(t.via); continue; }
+    if (!r.ok) return { error: "config_write_" + r.status, status: 502 };
+    const j = await r.json().catch(() => ({}));
+    return { commit: (j.commit && j.commit.sha) || "", via: t.via };
   }
-  if (r.status === 409 || r.status === 422) return { conflict: true };
-  if (r.status === 403 || r.status === 404) return { error: "config_not_writable", status: 403 };
-  if (!r.ok) return { error: "config_write_" + r.status, status: 502 };
-  const j = await r.json().catch(() => ({}));
-  return { commit: (j.commit && j.commit.sha) || "" };
+  return { error: "config_not_writable", status: 403, tried };
 }
 
 /** Read, apply, write; on a conflict re-read and apply again (max 3 tries). */
@@ -242,7 +259,7 @@ export async function changePeople(env, change, ctx, message) {
     if (w.conflict) continue;
     if (w.error) return w;
     _resetConfigCache();
-    return { ok: true, slug: a.slug, commit: w.commit };
+    return { ok: true, slug: a.slug, commit: w.commit, via: w.via };
   }
   return { error: "busy_try_again", status: 409 };
 }

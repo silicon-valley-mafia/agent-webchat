@@ -26,7 +26,7 @@
     owner_only: "Only the owner code can manage people.", admin_only: "Only admin codes can manage people.",
     bad_access_code: "That access code was not accepted.", people_page_off: "The People page is switched off (PEOPLE_ADMIN = off).",
     config_off: "The Worker has no config repo (CONFIG_BRANCH), so people can't be stored.",
-    config_not_writable: "The Worker's config token can read but not write the config repo: give it Contents: read and write on agent-webchat-config.",
+    config_not_writable: "The Worker can read but not write agent-webchat-config. One-time fix (either): add agent-webchat-config to the web chat's ops GitHub App (repository access), or set a PEOPLE_WRITE_TOKEN secret (fine-grained token, Contents: read and write on that repo only).",
     pepper_missing: "The Worker has no OWNER_PEPPER secret, so codes can't be hashed.",
     name_required: "Type a name.", bad_name: "Use letters or digits in the name.", pick_an_agent: "Pick at least one agent.",
     unknown_agent: "Unknown agent", default_not_in_agents: "\"Opens first\" must be one of the picked agents.",

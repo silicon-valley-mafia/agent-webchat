@@ -81,7 +81,9 @@ function setup(initial, opts = {}) {
       return new Response(JSON.stringify({ sha: st.sha, content: Buffer.from(JSON.stringify(st.raw)).toString("base64") }), { status: 200 });
     }
     const b = JSON.parse(init.body);
+    st.auth = (st.auth || []).concat(init.headers.Authorization);
     if (opts.readOnly) return new Response("{}", { status: 403 });
+    if (opts.writableBy && init.headers.Authorization !== "Bearer " + opts.writableBy) return new Response("{}", { status: 404 });
     if (st.conflictOnce) { // someone else commits in between
       st.conflictOnce = false;
       st.raw = { ...(st.raw || {}), people: { ...((st.raw && st.raw.people) || {}), other: { name: "Other", agents: ["github"] } } };
@@ -167,6 +169,21 @@ test("#191 endpoint: a parallel edit in between is kept (re-read + re-apply), re
   const nf = setup(null);
   assert.equal((await nf.call("owner-code-1", { op: "save", person: { name: "Ravi", agents: ["fyp"] } })).status, 200, "file created when missing");
   assert.ok(nf.st.raw.people.ravi);
+});
+
+test("#191 write token order: PEOPLE_WRITE_TOKEN, then the ops App token (ghs_ only), then the config token; next one on 403/404", async () => {
+  const { writeTokens } = await import("../src/peopleadmin.js");
+  assert.deepEqual(writeTokens({ PEOPLE_WRITE_TOKEN: "p", ARTIFACT_REPO_TOKEN: "ghs_app", AGENT_SYSTEM_PAT: "sys" }).map((t) => t.via), ["PEOPLE_WRITE_TOKEN", "ops App", "config token"]);
+  assert.deepEqual(writeTokens({ ARTIFACT_REPO_TOKEN: "github_pat_x", AGENT_SYSTEM_PAT: "sys" }).map((t) => t.via), ["config token"], "a PAT in ARTIFACT_REPO_TOKEN is not borrowed");
+  const s = setup({ people: {} }, { writableBy: "ghs_app", env: { ARTIFACT_REPO_TOKEN: "ghs_app", PEOPLE_WRITE_TOKEN: "nope" } });
+  const j = await (await s.call("owner-code-1", { op: "save", person: { name: "Ravi", agents: ["fyp"] } })).json();
+  assert.equal(j.ok, true);
+  assert.equal(j.via, "ops App");
+  assert.deepEqual(s.st.auth, ["Bearer nope", "Bearer ghs_app"]);
+  const n = setup({ people: {} }, { readOnly: true, env: { ARTIFACT_REPO_TOKEN: "ghs_app" } });
+  const k = await (await n.call("owner-code-1", { op: "save", person: { name: "Ravi", agents: ["fyp"] } })).json();
+  assert.equal(k.error, "config_not_writable");
+  assert.deepEqual(k.tried, ["ops App", "config token"]);
 });
 
 test("#191 wiring: /people routed by main.js with its own CORS preflight; page files exist", () => {

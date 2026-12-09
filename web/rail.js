@@ -59,7 +59,9 @@
     keys.slice(0, keys.length - max).forEach(function (k) { delete m[k]; });
     return m;
   }
-  var api = { snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, MAX_LIVE: MAX_LIVE };
+  /** #187: open at start? Phones (narrow) always start closed - a saved "open" from a wide window no longer wins. */
+  function startOpen(saved, isNarrow) { return isNarrow ? false : saved === null || saved === undefined ? true : saved === "1"; }
+  var api = { snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen, MAX_LIVE: MAX_LIVE };
   root.AgentRail = api;
 
   var doc = root.document;
@@ -175,7 +177,7 @@
   }
   function afterSwitch() {
     schedulePaint();
-    if (root.matchMedia && root.matchMedia("(max-width: 900px)").matches) setOpen(false);
+    if (narrow()) setOpen(false);
   }
   function liveList() {
     var c = cur(), out = parked.slice();
@@ -200,9 +202,10 @@
 
   /* ---------- UI ---------- */
   function el(tag, cls, text) { var e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function narrow() { return !!(root.matchMedia && root.matchMedia("(max-width: 900px)").matches); }
   function setOpen(on) {
     doc.documentElement.setAttribute("data-rail", on ? "open" : "closed");
-    ls(K.open, on ? "1" : "0");
+    if (!narrow()) ls(K.open, on ? "1" : "0"); // #187: what you do on a phone doesn't change the desktop default
     if (els.btn) els.btn.setAttribute("aria-expanded", on ? "true" : "false");
   }
   function build() {
@@ -226,6 +229,12 @@
     nb.addEventListener("click", function () { newChat(els.agent.hidden ? "" : els.agent.value); });
     head.appendChild(els.agent);
     head.appendChild(nb);
+    var xb = el("button", "railclose", "✕");
+    xb.type = "button";
+    xb.title = "Close the chats list";
+    xb.setAttribute("aria-label", "Close the chats list");
+    xb.addEventListener("click", function () { setOpen(false); });
+    head.appendChild(xb);
     els.aside.appendChild(head);
     els.list = el("div", "raillist");
     els.aside.appendChild(els.list);
@@ -243,8 +252,17 @@
     var left = doc.querySelector("#app header .left");
     if (left) left.insertBefore(els.btn, left.firstChild);
 
-    var saved = ls(K.open);
-    setOpen(saved === null ? !(root.matchMedia && root.matchMedia("(max-width: 900px)").matches) : saved === "1");
+    setOpen(startOpen(ls(K.open), narrow()));
+    // #187: on a phone the list covers the chat - a tap outside it or Esc closes it
+    doc.addEventListener("click", function (e) {
+      if (!narrow() || doc.documentElement.getAttribute("data-rail") !== "open") return;
+      var t = e.target;
+      if (els.aside.contains(t) || els.btn.contains(t)) return;
+      setOpen(false);
+    }, true);
+    doc.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && narrow() && doc.documentElement.getAttribute("data-rail") === "open") setOpen(false);
+    });
 
     var forget = doc.getElementById("forget");
     if (forget) forget.addEventListener("click", function () { parked.slice().forEach(function (p) { closeLive(p, true); }); schedulePaint(); });

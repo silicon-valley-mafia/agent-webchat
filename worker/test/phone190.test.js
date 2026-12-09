@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import "../../web/phone.js";
 import "../../web/rail.js";
-import { checkCss } from "./csscheck.js";
+import { assertBalanced } from "./csscheck.js";
 
 const web = (f) => fs.readFileSync(new URL("../../web/" + f, import.meta.url), "utf8");
 const P = globalThis.AgentPhone;
@@ -48,7 +48,7 @@ test("#187 sidebar has a close button, tap-outside + Esc close it on phones, pho
   assert.match(js, /if \(!narrow\(\)\) ls\(K\.open/);
   const css = web("rail.css");
   assert.match(css, /html\[data-rail="open"\] #app::after/, "dimmed backdrop on narrow screens");
-  assert.equal(checkCss(css).ok !== false, true);
+  assert.doesNotThrow(() => assertBalanced(css, "rail.css"));
 });
 
 test("#190 page wiring: phone.css after skins-a11y.css, phone.js before app.js; config keys; CSS braces", () => {
@@ -63,4 +63,5 @@ test("#190 page wiring: phone.css after skins-a11y.css, phone.js before app.js; 
   assert.match(css, /html\.aw-phone #app header \.right \{ display: none; \}/);
   assert.match(css, /aw-phone-menu #app header \.right \{/);
   assert.match(css, /\.aw-ptools/);
+  assert.doesNotThrow(() => assertBalanced(css, "phone.css"));
 });

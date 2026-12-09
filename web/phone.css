@@ -1,0 +1,49 @@
+/* agent-webchat TODO #190: phone layout (web/phone.js sets html.aw-phone). Desktop is untouched unless you pick
+ * "📱 Phone layout: on". Loaded after skins-a11y.css so it wins over every skin's header rules. */
+#awmore { display: none; }
+#pasteimg[hidden] { display: none; }
+
+html.aw-phone #awmore { display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 20px; line-height: 1; padding: 4px 12px; min-height: 36px; min-width: 40px; }
+
+/* ---- one slim top bar ---- */
+html.aw-phone #app header { flex-wrap: nowrap; padding: 4px 6px; gap: 6px; align-items: center; min-height: 44px; box-sizing: border-box; }
+html.aw-phone #app header .left { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; align-items: center; gap: 6px; overflow: hidden; }
+html.aw-phone #app header .left > * { flex: none; }
+html.aw-phone #app header .left #title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+html.aw-phone #app header .left:has(#agentpick:not([hidden])) #title { display: none; }
+html.aw-phone #agentpick { flex: 0 1 auto; min-width: 0; max-width: 48vw; }
+html.aw-phone #who, html.aw-phone #buildstamp, html.aw-phone #awroute { display: none; }
+html.aw-phone #workstate { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+html.aw-phone #stopbtn { flex: none; }
+
+/* ---- every other header button: inside the ⋮ panel ---- */
+html.aw-phone #app header .right { display: none; }
+html.aw-phone.aw-phone-menu #app header .right {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 6px;
+  position: fixed; top: var(--aw-hh, 48px); left: 6px; right: 6px; z-index: 45;
+  max-height: calc(100vh - var(--aw-hh, 48px) - 12px); max-height: calc(100dvh - var(--aw-hh, 48px) - 12px); overflow: auto;
+  padding: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .35);
+}
+html.aw-phone.aw-phone-menu #app header .right > [hidden] { display: none !important; }
+html.aw-phone.aw-phone-menu #app header .right > button { color: var(--text); border-color: var(--border); text-align: left; min-height: 40px; font-size: 14px; white-space: normal; }
+html.aw-phone.aw-phone-menu #app header .right > span:not(:empty) { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+html.aw-phone.aw-phone-menu #app header .right > span:empty { display: none; }
+
+/* ---- messages: action buttons under the bubble, so the bubble gets the full width ---- */
+html.aw-phone #chatwrap .webchat__bubble { flex-wrap: wrap; }
+html.aw-phone #chatwrap .webchat__bubble > .aw-ptools,
+html.aw-phone #chatwrap .webchat__bubble > .aw-tools {
+  flex: 1 0 100%; order: 9; position: static; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; padding: 2px 4px;
+}
+html.aw-phone #chatwrap .webchat__bubble__content { min-width: 0; max-width: 100%; }
+
+/* ---- code and long paths: scroll sideways instead of one short piece per line ---- */
+html.aw-phone #chatwrap pre { white-space: pre; overflow-x: auto; max-width: 100%; font-size: 12px; }
+html.aw-phone #chatwrap :not(pre) > code { overflow-wrap: anywhere; word-break: normal; font-size: 12px; }
+
+/* ---- staged files: one compact row ---- */
+html.aw-phone #staged { padding: 4px 6px; max-height: 22vh; }
+html.aw-phone #staged .chips { flex-wrap: nowrap; overflow-x: auto; }
+html.aw-phone #staged .chip span { max-width: 40vw; }
+html.aw-phone #staged .bar { margin-top: 4px; font-size: 12px; gap: 6px; }

@@ -26,6 +26,7 @@ import "./wccompat.test.js"; // any Web Chat version: 4.19+ class aliases, CDN f
 import "./mobileenter146.test.js"; // #146 phones: Enter adds a new line in the send box / group box
 import "./sendbutton150.test.js"; // #150 a Send button on every device (also when the microphone takes its place)
 import "./attach104.test.js"; // #104 attachment name readable in your own bubble (every skin)
+import "./phone190.test.js"; // #187 sidebar closed on phones, #189 paste image, #190 phone layout
 
 function page(cfg, header, store = new Map()) {
   const posted = [];

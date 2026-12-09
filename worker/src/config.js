@@ -25,6 +25,8 @@
  *   "repos": { "logs": "owner/repo", "artifacts": "owner/repo" }   #52: where NEW logs / uploads are written
  *            "artifacts": ["owner/a-1", "owner/a-2"], "artifactsMaxMB": 4500, "artifactsWarnMB": 4000   #70: a pool
  *            + "oldLogs": ["owner/old-logs"]                  #52 part 2: older logs repos, only read (History etc.)
+ *            "logs": ["owner/logs", "owner/logs-2"]   TODO-6 #149 step 2: a POOL (2-5); new logs go to the first repo
+ *                                                       under LOG_REPO_FULL_MB, the full ones are read like oldLogs
  * }
  * A key set here wins over the same key in ACCESS_CODES; a key left out falls back to ACCESS_CODES.
  * NOT here (they stay Worker secrets): plain access codes, the admin flag, Direct Line secrets, tokens, OWNER_PEPPER.
@@ -132,6 +134,16 @@ function normRepos(raw) {
       if (t && REPO_RE.test(t) && old.indexOf(t) < 0 && old.length < 5) old.push(t);
     }
     if (old.length) out.oldLogs = old;
+  }
+  // TODO-6 #149 step 2: "logs" as a list = a POOL (at most 5, in order). One entry = one repo (no size reads).
+  if (Array.isArray(raw.logs)) {
+    const pool = [];
+    for (const r of raw.logs) {
+      const t = typeof r === "string" ? r.trim() : "";
+      if (t && REPO_RE.test(t) && pool.indexOf(t) < 0 && pool.length < 5) pool.push(t);
+    }
+    if (pool.length) out.logs = pool[0];
+    if (pool.length > 1) out.logsPool = pool;
   }
   return out;
 }

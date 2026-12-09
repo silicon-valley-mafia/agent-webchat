@@ -15,6 +15,10 @@
  *   pool_full. The page says so and offers no Retry for these.
  * Step A: poolStatus() -> {pool:[{repo, mb}], maxMB, warnMB, warn}; warn = no repo is still under artifactsWarnMB.
  *   main.js adds it to /token and /resume for owner / admin codes only (web/storage.js shows a notice).
+ * TODO-6 #149 step 1: logsStatus() -> fill level of the logs repo (LOG_REPO, read with LOG_REPO_TOKEN):
+ *   {repo, mb, warnMB, fullMB, level: "ok" | "warn" | "full" | "unknown"}; LOG_REPO_WARN_MB (default 800) /
+ *   LOG_REPO_FULL_MB (default 1000), the same defaults as github-mcp's storage watch (#162). Admins get it in
+ *   /token storage.logs; /health?repos=1 shows {readable, mb, level} only (no names). Rollover itself = step 2.
  */
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const TTL_MS = 5 * 60000;
@@ -58,14 +62,14 @@ export function resolvePoolRepo(env, given) {
 }
 
 /** GitHub's size of a repo in KB, or null (no access / not found / unreachable). Cached. */
-export async function repoSizeKB(env, repo, now = Date.now()) {
+export async function repoSizeKB(env, repo, now = Date.now(), token = null) {
   const c = sizes.get(repo);
   if (c && now - c.at < (c.kb === null ? NULL_TTL_MS : TTL_MS)) return c.kb;
   let kb = null;
   try {
     const r = await fetch("https://api.github.com/repos/" + repo, {
       headers: {
-        Authorization: "Bearer " + ((env && (env.ARTIFACT_REPO_TOKEN || env.LOG_REPO_TOKEN)) || ""),
+        Authorization: "Bearer " + (token || (env && (env.ARTIFACT_REPO_TOKEN || env.LOG_REPO_TOKEN)) || ""),
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "agent-webchat-pool",
@@ -117,6 +121,24 @@ export async function pickArtifactRepo(env, bytes, now = Date.now()) {
     return { repo: unknown, sizeMB: null };
   }
   return { error: "pool_full", maxMB, pool: pool.length };
+}
+
+export function logsWarnMB(env) {
+  return numVar(env && env.LOG_REPO_WARN_MB, 800);
+}
+export function logsFullMB(env) {
+  return numVar(env && env.LOG_REPO_FULL_MB, 1000);
+}
+
+/** TODO-6 #149 step 1: how full the logs repo is, or null when no (valid) LOG_REPO is set. */
+export async function logsStatus(env, now = Date.now()) {
+  const repo = String((env && env.LOG_REPO) || "");
+  if (!REPO_RE.test(repo)) return null;
+  const kb = await repoSizeKB(env, repo, now, env.LOG_REPO_TOKEN || null);
+  const mb = kb === null ? null : Math.round(kb / 1024);
+  const warnMB = logsWarnMB(env), fullMB = logsFullMB(env);
+  const level = mb === null ? "unknown" : mb >= fullMB ? "full" : mb >= warnMB ? "warn" : "ok";
+  return { repo, mb, warnMB, fullMB, level };
 }
 
 /** Step A: sizes of every repo in the pool (or the one repo). */

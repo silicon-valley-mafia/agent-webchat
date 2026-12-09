@@ -147,8 +147,12 @@ function measure() {
   const bubbles = wrap ? [...wrap.querySelectorAll(".webchat__bubble")].filter(vis) : [];
   const railOpen = document.documentElement.getAttribute("data-rail") === "open";
   // anything sticking out of the screen that is not inside a box that scrolls / clips sideways
+  // Only a scroll box INSIDE a message bubble (code block, table) may hold wide content. The transcript and the page
+  // scroll too, but they must not excuse a bubble that runs off the screen (the self-test caught exactly that).
   const scroller = (e) => {
-    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+    const bubble = e.closest && e.closest(".webchat__bubble");
+    if (!bubble) return false;
+    for (let p = e.parentElement; p && bubble.contains(p); p = p.parentElement) {
       const ox = getComputedStyle(p).overflowX;
       if ((ox === "auto" || ox === "scroll" || ox === "hidden" || ox === "clip") && p.getBoundingClientRect().right <= vw + 2) return true;
     }
@@ -200,7 +204,7 @@ async function runOne(browser, dev, skin, theme, css) {
       if (kind === "pc") await page.keyboard.press("Enter");
       else {
         const send = page.locator("#chatwrap .webchat__send-box button.aw-send, #chatwrap .webchat__send-box button[aria-label='Send']").first();
-        if (await send.isVisible().catch(() => false)) await send.tap().catch(() => send.click());
+        if (await send.isVisible().catch(() => false)) await send.tap({ timeout: 5000 }).catch(() => send.click({ timeout: 5000 }).catch(() => {}));
         else res.issues.push("no Send button to tap");
       }
       await page.waitForFunction(() => window.__awFake && window.__awFake.sent > 0, null, { timeout: 5000 }).catch(() => res.issues.push("message not sent with " + how));
@@ -273,13 +277,13 @@ async function main() {
     const dev = DEVICES[0];
     const cases = [
       { name: "unchanged page", css: "", want: true },
-      { name: "code block allowed to run off the screen", css: "#chatwrap .webchat__bubble pre,#chatwrap .webchat__bubble__content,#chatwrap .webchat__bubble{overflow:visible!important;max-width:none!important;white-space:pre!important;width:max-content!important}", want: false },
-      { name: "send box pushed below the screen", css: "#chatwrap .webchat__send-box{position:fixed!important;top:120vh!important}", want: false },
+      { name: "code block allowed to run off the screen", css: "#chatwrap .webchat__bubble pre,#chatwrap .webchat__bubble__content,#chatwrap .webchat__bubble{overflow:visible!important;max-width:none!important;white-space:pre!important;width:max-content!important}", want: false, why: /sticks out|scrolls sideways/ },
+      { name: "send box pushed below the screen", css: "#chatwrap .webchat__send-box{position:fixed!important;top:120vh!important}", want: false, why: /send box not fully on screen/ },
     ];
     let bad = 0;
     for (const c of cases) {
       const r = await runOne(pick(dev), dev, "classic", "light", c.css);
-      const pass = r.ok === c.want;
+      const pass = r.ok === c.want && (!c.why || c.why.test(r.issues.join("; ")));
       if (!pass) bad++;
       console.log((pass ? "ok   " : "FAIL ") + "selftest: " + c.name + " -> " + (r.ok ? "passed" : "failed: " + r.issues.join("; ")) + " (wanted " + (c.want ? "pass" : "fail") + ")");
     }

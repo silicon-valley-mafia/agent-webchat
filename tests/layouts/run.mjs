@@ -162,6 +162,7 @@ function measure() {
   for (const e of document.querySelectorAll("#app *, #rail *")) {
     if (!vis(e)) continue;
     if (!railOpen && e.closest && e.closest("#rail")) continue; // the closed sidebar is parked off screen on purpose
+    if (e.closest && e.closest(".webchat__keyboard-help")) continue; // Web Chat's keyboard help: only appears on keyboard focus
     const r = e.getBoundingClientRect();
     // fully off screen on the left (right < 0) = the usual "visually hidden" trick (Web Chat parks the microphone at -9999)
     if ((r.right > vw + 2 || (r.left < -2 && r.right > 0)) && !scroller(e)) {

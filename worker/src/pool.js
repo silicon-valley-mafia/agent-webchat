@@ -18,7 +18,13 @@
  * TODO-6 #149 step 1: logsStatus() -> fill level of the logs repo (LOG_REPO, read with LOG_REPO_TOKEN):
  *   {repo, mb, warnMB, fullMB, level: "ok" | "warn" | "full" | "unknown"}; LOG_REPO_WARN_MB (default 800) /
  *   LOG_REPO_FULL_MB (default 1000), the same defaults as github-mcp's storage watch (#162). Admins get it in
- *   /token storage.logs; /health?repos=1 shows {readable, mb, level} only (no names). Rollover itself = step 2.
+ *   /token storage.logs; /health?repos=1 shows {readable, mb, level} only (no names).
+ * TODO-6 #149 step 2: pickLogsRepo() -> a logs POOL (config "repos": {"logs": ["o/logs", "o/logs-2", ...]}, 2-5 repos).
+ *   New logs go to the FIRST repo under LOG_REPO_FULL_MB; the full ones before it become read-only old repos
+ *   (main.js adds them to LOG_REPOS_OLD, so History, transcripts and owner records still find old chats).
+ *   Never writes blind: when the next repo's size can't be read (token / logs App not on it yet), logs STAY on the
+ *   last full repo and stuck = true (GitHub keeps accepting writes past the ~1 GB soft limit; the admin notice shows
+ *   "full"). The first repo unreadable = used exactly as today. logsStatus() adds pool {size, index, stuck}.
  */
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const TTL_MS = 5 * 60000;
@@ -138,7 +144,26 @@ export async function logsStatus(env, now = Date.now()) {
   const mb = kb === null ? null : Math.round(kb / 1024);
   const warnMB = logsWarnMB(env), fullMB = logsFullMB(env);
   const level = mb === null ? "unknown" : mb >= fullMB ? "full" : mb >= warnMB ? "warn" : "ok";
-  return { repo, mb, warnMB, fullMB, level };
+  const out = { repo, mb, warnMB, fullMB, level };
+  const pool = String(env.LOG_POOL || "").split(",").filter(Boolean);
+  if (pool.length > 1) out.pool = { size: pool.length, index: pool.indexOf(repo), stuck: env.LOG_POOL_STUCK === "1" };
+  return out;
+}
+
+/** TODO-6 #149 step 2: -> {repo, full: [full repos before it], stuck}. See the header. */
+export async function pickLogsRepo(env, pool, now = Date.now()) {
+  const fullMB = logsFullMB(env);
+  const full = [];
+  for (let i = 0; i < pool.length; i++) {
+    const kb = await repoSizeKB(env, pool[i], now, (env && env.LOG_REPO_TOKEN) || null);
+    if (kb === null) {
+      if (i === 0) return { repo: pool[0], full, stuck: false }; // no information: as before the pool
+      return { repo: pool[i - 1], full: full.slice(0, -1), stuck: true }; // never switch to a repo we can't read
+    }
+    if (kb / 1024 < fullMB) return { repo: pool[i], full, stuck: false };
+    full.push(pool[i]);
+  }
+  return { repo: pool[pool.length - 1], full: full.slice(0, -1), stuck: true }; // every repo full: keep the last
 }
 
 /** Step A: sizes of every repo in the pool (or the one repo). */

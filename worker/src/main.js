@@ -40,6 +40,7 @@ import { poolOn, poolStatus, logsStatus, pickLogsRepo } from "./pool.js"; // TOD
 import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
 import { withAppTokens, appStatus, quotaReport } from "./appauth.js"; // TODO-6 #148 (the web chat's own GitHub Apps)
 import { handlePeople } from "./peopleadmin.js"; // TODO-6 #191 (👥 People page: add / edit / remove users)
+import { recordError, errorLogOn } from "./errorlog.js"; // error log (owner ruling 2026-12-09)
 
 export const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const DL_ROUTES = new Set(["/token", "/resume", "/log", "/export"]);
@@ -547,7 +548,10 @@ export async function repoCheck(env, now = Date.now()) {
   return v;
 }
 
-export default {
+// The env each request resolved (config repo + App tokens), so the error log writes where this request would log.
+const envFor = new WeakMap();
+
+const app = {
   async fetch(request, rawEnv, ctx) {
     const url = new URL(request.url);
     // TODO #52 / #53: apply the config repo (agents, repos, hashed codes) once per request; see configEnv().
@@ -555,6 +559,7 @@ export default {
     const envC = cfg0 ? await configEnv(rawEnv, cfg0, request.headers.get("X-Access-Code") || "") : rawEnv;
     // TODO-6 #148: App installation tokens replace LOG_REPO_TOKEN / ARTIFACT_REPO_TOKEN when the Apps are set up; PAT otherwise.
     const env = request.method === "OPTIONS" ? envC : await withAppTokens(envC);
+    envFor.set(request, env);
     const registry = agentRegistry(env);
     const env0 = baseEnv(env, registry);
     // TODO #7: code expiry + per-person rate limit (config people.<slug>.expires / ratePerMin), for every route
@@ -582,6 +587,7 @@ export default {
       j.agents = registry.length;
       // TODO #52 / #53: is the config repo in use, and is it readable? (no names, no contents)
       j.config = !cfg0 || cfg0.off ? "off" : cfg0.error ? "error" : cfg0.stale ? "stale" : "on";
+      j.errorLog = errorLogOn(env) ? "on" : "off"; // error log (2026-12-09)
       j.apps = appStatus(env); // TODO-6 #148: {logs, ops}: off / on / error (error = falling back to the PAT)
       // TODO-6 #148 part 2: ?quota=1 -> remaining GitHub requests per token in use (app / pat), cached 60 s, no tokens
       if (url.searchParams.get("quota") === "1") j.quota = await quotaReport(env);
@@ -644,6 +650,22 @@ export default {
       }
       return json(j, res.status, origin);
     }
+    return res;
+  },
+};
+
+// Error log (owner ruling 2026-12-09): every answer of 400+ and every crash is recorded in the background
+// (src/errorlog.js; nothing about it reaches the caller - a crash is still thrown exactly as before).
+export default {
+  async fetch(request, rawEnv, ctx) {
+    let res;
+    try {
+      res = await app.fetch(request, rawEnv, ctx);
+    } catch (e) {
+      recordError(envFor.get(request) || rawEnv, ctx, request, null);
+      throw e;
+    }
+    if (res && res.status >= 400) recordError(envFor.get(request) || rawEnv, ctx, request, res);
     return res;
   },
 };

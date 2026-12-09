@@ -45,6 +45,8 @@ beforeEach(() => {
     if (u.startsWith("https://api.github.com/")) {
       // TODO-6 #149: the admin /token logs-size read (GET /repos/o/r, cached 5 min) is not a config read
       if (/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+$/.test(u)) return new Response("{}", { status: 404 });
+      // error log (2026-12-09): failed requests in these tests are recorded under errors/ - not a config read
+      if (u.includes("/contents/errors/")) return new Response("{}", { status: 201 });
       gh.calls++;
       if (gh.mode === "down") throw new Error("down");
       if (gh.mode === "404") return new Response("{}", { status: 404 });

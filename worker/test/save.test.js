@@ -57,6 +57,9 @@ beforeEach(() => {
         // GitHub wraps base64 at 60 characters
         return Response.json({ sha: f.sha, content: enc(f.text).replace(/(.{60})/g, "$1\n") });
       }
+      // error log (2026-12-09): failed requests are recorded under errors/ - not a save; answered apart so they
+      // neither count as saves nor take a queued failPuts answer
+      if (path.startsWith("errors/")) return new Response("{}", { status: 201 });
       const body = JSON.parse(init.body);
       puts.push({ path, sha: body.sha, branch: body.branch, message: body.message, text: dec(body.content) });
       const fail = failPuts.shift();

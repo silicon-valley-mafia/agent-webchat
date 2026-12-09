@@ -107,7 +107,8 @@ test("#3 POST /thinking: refusals and limits", async () => {
   assert.equal((await send({ conversationId: "Conv-9-in", text: "x" }, { origin: "https://evil.example" })).status, 403);
   const off = await worker.fetch(req({ conversationId: "Conv-9-in", text: "x" }), { ...env, THINKING_LOG: "off" }, {});
   assert.deepEqual([off.status, (await off.json()).error], [400, "thinking_log_disabled"]);
-  assert.equal(puts.length, 0, "nothing written");
+  // the error log (2026-12-09) records the refusals under errors/; no thinking file was written
+  assert.equal(puts.filter((p) => !p.path.startsWith("errors/")).length, 0, "nothing written");
   setup();
   const codes = [];
   for (let i = 0; i < 31; i++) codes.push((await send({ conversationId: "Conv-9-in", text: "n" + i }, { ip: "9.9.9.9" })).status);

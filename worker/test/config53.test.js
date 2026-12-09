@@ -244,14 +244,18 @@ test("#52 part 2: #49 owner records are also looked up in the older logs repo", 
 
 test("#52 part 2: GET /health?repos=1 says whether the tokens can read each repo, without names", async () => {
   _resetRepoCheck();
+  _resetPoolCache149();
   globalThis.fetch = async (url) => new Response("{}", { status: String(url) === "https://api.github.com/repos/o/logs" ? 404 : 200 });
   const h = await (await worker.fetch(req("/health?repos=1", "", "", "GET"), OLD)).json();
-  assert.deepEqual(h.repos, { logs: true, artifacts: true, oldLogs: [false] });
+  // + TODO-6 #149: logsSize of the CURRENT logs repo (OLD's LOG_REPO; 200 "{}" has no size -> unknown)
+  assert.deepEqual(h.repos, { logs: true, artifacts: true, oldLogs: [false], logsSize: { readable: false, mb: null, level: "unknown" } });
   assert.ok(!JSON.stringify(h).includes("o/"), "no repo names");
   const plain = await (await worker.fetch(req("/health", "", "", "GET"), OLD)).json();
   assert.equal(plain.repos, undefined);
   _resetRepoCheck();
 });
+
+import { _resetPoolCache as _resetPoolCache149 } from "../src/pool.js"; // TODO-6 #149
 
 // ---------- TODO #45 starters, #46 plan board, #47 hand-off, #20 History filter (Batch B / C) ----------
 import fs45 from "node:fs";

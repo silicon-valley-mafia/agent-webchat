@@ -4,6 +4,8 @@
  * /resume answers (sizes from GitHub, cached 5 min). When no artifacts repo is still under warnMB (default 4000 MB),
  * this shows one dismissible line under the header, once per browser tab:
  *   "⚠ Artifacts storage: agent-webchat-artifcats-1 4.1 GB … - add a repo (config docs/ARTIFACTS-EXPANSION.md)".
+ * TODO-6 #149 step 1: storage.logs {repo, mb, warnMB, fullMB, level} -> "⚠ Logs storage: agent-webchat-logs 900 MB ..."
+ *   when level is warn or full (both lines together when both apply).
  * Other codes never get the data. Off switch: storageNotice: false in web/config.js. Console: AgentStorage.last.
  */
 (function (root) {
@@ -15,10 +17,19 @@
   function gb(mb) { return mb === null || mb === undefined ? "?" : mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB"; }
   /** Pure: the notice text for a storage answer, or "" when there is nothing to warn about. */
   api.message = function (s) {
-    if (!s || !s.warn || !Array.isArray(s.pool) || !s.pool.length) return "";
-    var list = s.pool.map(function (p) { return String(p.repo || "").split("/").pop() + " " + gb(p.mb); }).join(", ");
-    return "⚠ Artifacts storage: " + list + " (limit " + gb(s.maxMB) + " per repo, warning from " + gb(s.warnMB) +
-      ") - add a repo to the pool (agent-webchat-config docs/ARTIFACTS-EXPANSION.md).";
+    if (!s) return "";
+    var parts = [];
+    if (s.warn && Array.isArray(s.pool) && s.pool.length) {
+      var list = s.pool.map(function (p) { return String(p.repo || "").split("/").pop() + " " + gb(p.mb); }).join(", ");
+      parts.push("⚠ Artifacts storage: " + list + " (limit " + gb(s.maxMB) + " per repo, warning from " + gb(s.warnMB) +
+        ") - add a repo to the pool (agent-webchat-config docs/ARTIFACTS-EXPANSION.md).");
+    }
+    var l = s.logs;
+    if (l && (l.level === "warn" || l.level === "full")) {
+      parts.push("⚠ Logs storage: " + String(l.repo || "").split("/").pop() + " " + gb(l.mb) + (l.level === "full" ? " - FULL" : "") +
+        " (warning from " + gb(l.warnMB) + ", full at " + gb(l.fullMB) + ") - add a new logs repo (agent-webchat-config docs/TODO-6.md #149).");
+    }
+    return parts.join(" ");
   };
   root.AgentStorage = api;
   if (cfg.storageNotice === false) return;

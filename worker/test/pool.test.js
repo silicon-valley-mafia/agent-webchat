@@ -7,7 +7,7 @@ import vm from "node:vm";
 import worker, { configEnv } from "../src/main.js";
 import { _resetRateLimiter } from "../src/index.js";
 import { normalizeConfig } from "../src/config.js";
-import { artifactPool, poolOn, resolvePoolRepo, pickArtifactRepo, poolStatus, _resetPoolCache } from "../src/pool.js";
+import { artifactPool, poolOn, resolvePoolRepo, pickArtifactRepo, poolStatus, logsStatus, _resetPoolCache } from "../src/pool.js";
 
 const ORIGIN = "https://silicon-valley-mafia.github.io";
 const R1 = "o/art-1", R2 = "o/art-2", R3 = "o/art-3";
@@ -151,4 +151,65 @@ test("#70 web: storage.js message; files.js sends the chosen repo; app.js names 
   assert.ok(app.includes("every artifacts repo is full") && app.includes('["too_large", "too_large_for_pool", "pool_full"]'));
   const idx = fs.readFileSync(new URL("../../web/index.html", import.meta.url), "utf8");
   assert.ok(idx.indexOf('src="storage.js"') > 0 && idx.indexOf('src="storage.js"') < idx.indexOf('src="app.js"'));
+});
+
+test("TODO-6 #149 step 1: logs repo fill level - levels, /token storage.logs for admins only, /health without names", async () => {
+  const L = "o/logs";
+  setup({ [L]: 900 * MB });
+  assert.deepEqual(await logsStatus(env), { repo: L, mb: 900, warnMB: 800, fullMB: 1000, level: "warn" });
+  setup({ [L]: 799 * MB });
+  assert.equal((await logsStatus(env)).level, "ok", "just under warn");
+  setup({ [L]: 800 * MB });
+  assert.equal((await logsStatus(env)).level, "warn", "warn is inclusive");
+  setup({ [L]: 1000 * MB });
+  assert.equal((await logsStatus(env)).level, "full", "full is inclusive");
+  setup({});
+  assert.equal((await logsStatus(env)).level, "unknown", "unreadable = unknown, never a warning");
+  assert.equal(await logsStatus({ LOG_REPO: "not a repo" }), null);
+  assert.equal(await logsStatus({}), null);
+  setup({ [L]: 70 * MB });
+  assert.equal((await logsStatus({ ...env, LOG_REPO_WARN_MB: "60", LOG_REPO_FULL_MB: "100" })).level, "warn", "limits from vars");
+  // the logs size is read with the LOG token, not the artifacts one
+  let auth = "";
+  setup({ [L]: 1 * MB });
+  const f0 = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (String(url).endsWith("/repos/" + L)) auth = init.headers.Authorization; return f0(url, init); };
+  await logsStatus({ ...env, LOG_REPO_TOKEN: "logtok", ARTIFACT_REPO_TOKEN: "arttok" });
+  assert.equal(auth, "Bearer logtok");
+  // /token: no pool + logs at warn -> admins get storage.logs only; ok -> no storage at all; other codes never
+  const noPool = { ...env, ARTIFACT_POOL: "" };
+  const postE = (e, code) => worker.fetch(new Request("https://w.example/token", {
+    method: "POST",
+    headers: { Origin: ORIGIN, "X-Access-Code": code, "CF-Connecting-IP": "5.5.5.6", "Content-Type": "application/json" },
+    body: "{}",
+  }), e, {});
+  setup({ [L]: 900 * MB, [R1]: 0 });
+  const own = await (await postE(noPool, "owner-code")).json();
+  assert.equal(own.storage.logs.level, "warn");
+  assert.equal(own.storage.pool, undefined, "no pool -> no pool list");
+  assert.equal((await (await postE(noPool, "ravi-code")).json()).storage, undefined, "non-admin codes never get sizes");
+  setup({ [L]: 10 * MB, [R1]: 0 });
+  assert.equal((await (await postE(noPool, "owner-code")).json()).storage, undefined, "logs ok + no pool = nothing sent");
+  setup({ [L]: 10 * MB, [R1]: 0, [R2]: 0, [R3]: 0 });
+  const withPool = await (await postE(env, "owner-code")).json();
+  assert.equal(withPool.storage.logs.level, "ok", "with a pool, logs ride along");
+  assert.equal(withPool.storage.warn, false);
+  // /health?repos=1: readable + mb + level, no repo names
+  setup({ [L]: 1000 * MB, [R1]: 0, [R2]: 0, [R3]: 0 });
+  const h = await (await worker.fetch(new Request("https://w.example/health?repos=1"), env, {})).json();
+  assert.deepEqual(h.repos.logsSize, { readable: true, mb: 1000, level: "full" });
+  assert.ok(!JSON.stringify(h).includes("o/logs"), "no repo names in /health");
+  // web/storage.js wording
+  const window = { AGENT_WEBCHAT_CONFIG: { tokenEndpoint: "https://w.example/token" }, fetch: async () => ({ ok: true }) };
+  vm.runInContext(fs.readFileSync(new URL("../../web/storage.js", import.meta.url), "utf8"), vm.createContext({ window, JSON, String, Array }), { filename: "storage.js" });
+  const S = window.AgentStorage;
+  const lg = (mb, level) => ({ repo: "o/agent-webchat-logs", mb, warnMB: 800, fullMB: 1000, level });
+  assert.equal(S.message({ logs: lg(10, "ok") }), "");
+  assert.equal(S.message({ logs: lg(null, "unknown") }), "");
+  assert.equal(S.message({ logs: lg(900, "warn") }),
+    "⚠ Logs storage: agent-webchat-logs 900 MB (warning from 800 MB, full at 1000 MB) - add a new logs repo (agent-webchat-config docs/TODO-6.md #149).");
+  assert.equal(S.message({ logs: lg(1100, "full") }),
+    "⚠ Logs storage: agent-webchat-logs 1.1 GB - FULL (warning from 800 MB, full at 1000 MB) - add a new logs repo (agent-webchat-config docs/TODO-6.md #149).");
+  const both = S.message({ warn: true, pool: [{ repo: "o/a-1", mb: 4200 }], maxMB: 4500, warnMB: 4000, logs: lg(900, "warn") });
+  assert.ok(both.startsWith("⚠ Artifacts storage: a-1 4.1 GB") && both.includes(" ⚠ Logs storage: agent-webchat-logs 900 MB"), both);
 });

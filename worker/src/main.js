@@ -25,6 +25,7 @@
  *   /token and /resume add {repos}; GET /health adds {config: "off"|"on"|"stale"|"error"}.
  *   #52 part 2: "repos.oldLogs" = older logs repos that History, transcripts and the #49 owner check also read;
  *   GET /health?repos=1 adds {repos: {logs, artifacts, oldLogs: [...]}} = can the tokens read them (true/false only).
+ *   TODO-6 #149 step 1: ... plus repos.logsSize {readable, mb, level: ok|warn|full|unknown} (no names).
  * 💾 Save (TODO #57, src/save.js): POST /save {conversationId} commits the ⬇ Download Markdown into the chat's own
  *   log folder (<session folder>/<Download file name>); every later click overwrites it with the whole conversation.
  */
@@ -35,7 +36,7 @@ import { saveEnabled, saveExport } from "./save.js";
 import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
 import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
-import { poolOn, poolStatus } from "./pool.js"; // TODO #70 (artifacts repo pool)
+import { poolOn, poolStatus, logsStatus } from "./pool.js"; // TODO #70 (artifacts repo pool), TODO-6 #149 (logs fill)
 import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
 import { withAppTokens, appStatus, quotaReport } from "./appauth.js"; // TODO-6 #148 (the web chat's own GitHub Apps)
 
@@ -577,6 +578,9 @@ export default {
         j.repos = await repoCheck(env); // TODO #52 part 2
         // TODO #70: each pool repo in order: readable + size in MB (no names)
         if (poolOn(env)) j.repos = { ...j.repos, artifactsPool: (await poolStatus(env)).pool.map((p) => ({ readable: p.mb !== null, mb: p.mb })) };
+        // TODO-6 #149 step 1: how full the logs repo is (no names)
+        const ls = await logsStatus(env);
+        if (ls) j.repos = { ...j.repos, logsSize: { readable: ls.mb !== null, mb: ls.mb, level: ls.level } };
       }
       return new Response(JSON.stringify(j), { status: res.status, headers: res.headers });
     }
@@ -620,7 +624,13 @@ export default {
       // TODO #52: where this chat is logged / uploads go (config "repos" or wrangler.toml), for the page's links
       j.repos = { logs: env.LOG_REPO || "", artifacts: env.ARTIFACT_REPO || "" };
       // TODO #70 step A: pool sizes for owner / admin codes only (web/storage.js warns when every repo is nearly full)
-      if (person.admin && poolOn(env)) j.storage = await poolStatus(env);
+      // TODO-6 #149 step 1: + storage.logs; without a pool, storage is sent only when the logs repo is at warn / full
+      if (person.admin) {
+        const st = poolOn(env) ? await poolStatus(env) : null;
+        const ls = await logsStatus(env);
+        const lsWarn = !!ls && (ls.level === "warn" || ls.level === "full");
+        if (st || lsWarn) j.storage = { ...(st || {}), ...(ls ? { logs: ls } : {}) };
+      }
       return json(j, res.status, origin);
     }
     return res;

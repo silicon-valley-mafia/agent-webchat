@@ -65,5 +65,9 @@ test("#190 page wiring: phone.css after skins-a11y.css, phone.js before app.js; 
   assert.match(css, /html\.aw-phone #app header \.right \{ display: none; \}/);
   assert.match(css, /aw-phone-menu #app header \.right \{/);
   assert.match(css, /\.aw-ptools/);
+  // #192 finding: the shrink rules must out-rank ".left > * { flex: none }" (same prefix), or Stop falls off a 320 px screen
+  assert.match(css, /#app header \.left > #workstate \{ flex: 1 1 0; min-width: 0;/);
+  assert.match(css, /#app header \.left > #agentpick \{ flex: 0 1 auto;/);
+  assert.match(css, /#app header \.left > #stopbtn \{ flex: none;/);
   assert.doesNotThrow(() => assertBalanced(css, "phone.css"));
 });

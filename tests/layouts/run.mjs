@@ -204,8 +204,14 @@ async function runOne(browser, dev, skin, theme, css) {
       const how = kind === "pc" ? "Enter" : "the Send button";
       if (kind === "pc") await page.keyboard.press("Enter");
       else {
-        const send = page.locator("#chatwrap .webchat__send-box button.aw-send, #chatwrap .webchat__send-box button[aria-label='Send']").first();
-        if (await send.isVisible().catch(() => false)) await send.tap({ timeout: 5000 }).catch(() => send.click({ timeout: 5000 }).catch(() => {}));
+        // the first VISIBLE button in the send box that says "send" (title / label / class / id) - same rule as measure()
+        const h = await page.evaluateHandle(() => [...document.querySelectorAll("#chatwrap .webchat__send-box button")].find((b) => {
+          const r = b.getBoundingClientRect(), s = getComputedStyle(b);
+          return r.width > 0 && r.height > 0 && s.display !== "none" && s.visibility !== "hidden" &&
+            /send/i.test((b.title || "") + " " + (b.getAttribute("aria-label") || "") + " " + b.className + " " + b.id);
+        }) || null);
+        const send = h.asElement();
+        if (send) await send.tap({ timeout: 5000 }).catch(() => send.click({ timeout: 5000 }).catch(() => {}));
         else res.issues.push("no Send button to tap");
       }
       await page.waitForFunction(() => window.__awFake && window.__awFake.sent > 0, null, { timeout: 5000 }).catch(() => res.issues.push("message not sent with " + how));

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/main.js";
 import { _resetRateLimiter } from "../src/index.js";
-import { errorEntry, writeErrorEntry, errorLogOn, recordError, _resetErrorLog, ERROR_LOG_MAX_PER_MIN } from "../src/errorlog.js";
+import { errorEntry, writeErrorEntry, errorLogOn, recordError, _resetErrorLog, ERROR_LOG_MAX_PER_MIN, ERROR_LOG_BAD_CODE_PER_MIN, ERROR_LOG_MAX_PER_DAY } from "../src/errorlog.js";
 
 const ORIGIN = "https://silicon-valley-mafia.github.io";
 const env = { ALLOWED_ORIGINS: ORIGIN, DIRECTLINE_SECRET: "s", ACCESS_CODE: "owner-code", OWNER_NAME: "Deepesh", LOG_REPO: "o/logs", LOG_REPO_TOKEN: "t", RATE_LIMIT_PER_MIN: "100", API_RATE_LIMIT_PER_MIN: "100" };
@@ -63,6 +63,22 @@ test("writeErrorEntry: one create-only file under errors/<date>/, off switch, pe
   assert.equal((await writeErrorEntry(env, e, 70000)).written, true, "next minute writes again");
   fakeGitHub(500); _resetErrorLog();
   assert.deepEqual(await writeErrorEntry(env, e, 1000), { skipped: "github_write_500" });
+});
+
+test("caps: wrong access codes at most 3 a minute, every kind at most 300 a day", async () => {
+  fakeGitHub(); _resetErrorLog(); puts.length = 0;
+  const bad = { at: "2026-12-09T16:00:05.000Z", route: "/token", method: "POST", status: 401, kind: "bad_access_code" };
+  const other = { ...bad, status: 502, kind: "directline_error" };
+  for (let i = 0; i < 10; i++) await writeErrorEntry(env, bad, 5000);
+  assert.equal(puts.length, ERROR_LOG_BAD_CODE_PER_MIN, "bad codes capped");
+  assert.deepEqual(await writeErrorEntry(env, bad, 5000), { skipped: "bad_code_cap" });
+  assert.equal((await writeErrorEntry(env, other, 5000)).written, true, "other kinds still recorded");
+  assert.equal((await writeErrorEntry(env, bad, 66000)).written, true, "next minute: bad codes again");
+  _resetErrorLog(); puts.length = 0;
+  for (let i = 0; i < ERROR_LOG_MAX_PER_DAY + 10; i++) { await writeErrorEntry(env, other, Date.UTC(2026, 11, 9) + (i % 1000) * 60 + Math.floor(i / 15) * 61000); }
+  assert.equal(puts.length, ERROR_LOG_MAX_PER_DAY, "day cap");
+  assert.deepEqual(await writeErrorEntry(env, other, Date.UTC(2026, 11, 9, 23, 59)), { skipped: "day_cap" });
+  assert.equal((await writeErrorEntry(env, other, Date.UTC(2026, 11, 10, 0, 1))).written, true, "a new UTC day starts over");
 });
 
 test("recordError runs in ctx.waitUntil and never throws", async () => {

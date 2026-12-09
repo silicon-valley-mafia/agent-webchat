@@ -87,7 +87,8 @@ test("#69 POST /feedback: refusals", async () => {
   assert.equal((await off.json()).error, "feedback_disabled");
   const bad = new Request("https://w.example/feedback", { method: "POST", headers: { Origin: "https://evil.example", "X-Access-Code": "owner-code" }, body: "{}" });
   assert.equal((await worker.fetch(bad, base, {})).status, 403);
-  assert.equal(puts.length, 0, "nothing written");
+  // the error log (2026-12-09) records the refusals under errors/; no feedback file was written
+  assert.equal(puts.filter((p) => !p.url.includes("/contents/errors/")).length, 0, "nothing written");
   const pre = await worker.fetch(new Request("https://w.example/feedback", { method: "OPTIONS", headers: { Origin: ORIGIN } }), base, {});
   assert.equal(pre.status, 204, "own CORS preflight");
   // per-IP feedback limit (default 5 a minute)

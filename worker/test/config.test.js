@@ -43,6 +43,8 @@ beforeEach(() => {
   globalThis.fetch = async (url) => {
     const u = String(url);
     if (u.startsWith("https://api.github.com/")) {
+      // TODO-6 #149: the admin /token logs-size read (GET /repos/o/r, cached 5 min) is not a config read
+      if (/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+$/.test(u)) return new Response("{}", { status: 404 });
       gh.calls++;
       if (gh.mode === "down") throw new Error("down");
       if (gh.mode === "404") return new Response("{}", { status: 404 });

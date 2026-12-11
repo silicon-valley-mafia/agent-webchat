@@ -98,7 +98,7 @@ const INIT = (skin, theme) => `(() => {
     setTimeout(() => status.next(1), 10);
     setTimeout(() => status.next(2), 40);
     setTimeout(() => bot(REPLY), 250);
-    window.__awFake = { bot, sent: 0 };
+    window.__awFake = { bot, sent: 0, texts: [] };
     return {
       activity$: act, connectionStatus$: status, conversationId: conv, token: "fake-token",
       postActivity(a) {
@@ -108,8 +108,8 @@ const INIT = (skin, theme) => `(() => {
           setTimeout(() => {
             o.next && o.next(id); o.complete && o.complete();
             act.next(Object.assign({}, a, { id, timestamp: stamp(), conversation: { id: conv } }));
-            if (a.type === "message") { window.__awFake.sent++; setTimeout(() => bot(REPLY), 150); }
-          }, 20);
+            if (a.type === "message") { window.__awFake.sent++; window.__awFake.texts.push(a.text || ""); setTimeout(() => bot(REPLY), 150); }
+          }, window.__awEchoDelay || 20);
           return { unsubscribe() {} };
         } };
       },
@@ -279,6 +279,7 @@ async function main() {
   await probe.close();
   const skins = looks.skins.map((s) => s.key), layouts = looks.layouts.map((s) => s.key);
   const all = skins.concat(layouts);
+  if (MODE === "undo") process.exit(await undoCheck(browsers, srv));
   if (MODE === "selftest") {
     // the checks must FAIL on a page broken on purpose, else a green report means nothing
     const dev = DEVICES[0];
@@ -344,5 +345,60 @@ async function main() {
   console.log("\n" + (results.length - fails.length) + "/" + results.length + " ok; report: " + path.join(OUT, "report.md"));
   if (!results.some((r) => r.bubbles)) { console.error("the fake chat never rendered a bubble - harness problem"); process.exit(2); }
   process.exit(fails.length ? 1 : 0);
+}
+// TODO-6 #193 (PC): send a prompt, Ctrl+Z brings it back, add text, send again -> the NEW text must be sent AND shown.
+async function undoCheck(browsers, srv) {
+  const dev = DEVICES.find((d) => d.name === "Laptop 1366");
+  let bad = 0;
+  for (const b of Object.values(browsers)) {
+    const { name, kind, defaultBrowserType, ...ctxOpts } = dev;
+    const ctx = await b.newContext({ ...ctxOpts, serviceWorkers: "block" });
+    await ctx.route(WORKER + "/**", mockWorker);
+    await ctx.addInitScript(INIT("classic", "light"));
+    await ctx.addInitScript("window.__awEchoDelay = 1500;");
+    const page = await ctx.newPage();
+    const log = [];
+    page.on("dialog", (d) => { log.push("dialog: " + d.message()); d.accept(); });
+    page.on("pageerror", (e) => log.push("pageerror: " + String(e && e.message || e).slice(0, 200)));
+    const SEL = "#chatwrap .webchat__send-box textarea, #chatwrap .webchat__send-box input[type=text]";
+    // what the person SEES: the rendered prompt (.aw-prompt) when gfm.js drew one, else the bubble text
+    const userBubbles = () => page.evaluate(() => [...document.querySelectorAll("#chatwrap .webchat__bubble--from-user")].map((e) => { const v = e.querySelector(".aw-prompt"); return (v ? v.innerText : e.innerText).trim(); }));
+    let r = { browser: b.__name };
+    try {
+      await page.goto(BASE + "/", { waitUntil: "load", timeout: 45000 });
+      await page.waitForSelector("#chatwrap .webchat__bubble", { timeout: 20000 });
+      await page.click(SEL);
+      // longer than 24 letters: the old prefix match (#193) paired the new bubble with this prompt
+      await page.keyboard.type("please explain the uart transmitter state machine");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.__awFake.sent >= 1, null, { timeout: 8000 });
+      await page.waitForTimeout(900);
+      await page.click(SEL);
+      await page.keyboard.press("Control+z");
+      await page.waitForTimeout(200);
+      r.afterUndo = await page.inputValue(SEL);
+      await page.keyboard.press("End");
+      await page.keyboard.type(" plus beta");
+      await page.waitForTimeout(200);
+      r.typed = await page.inputValue(SEL);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.__awFake.sent >= 2, null, { timeout: 8000 }).catch(() => log.push("second message not sent"));
+      await page.waitForTimeout(2500);
+      r.sent = await page.evaluate(() => window.__awFake.texts);
+      r.bubbles = await userBubbles();
+      r.boxAfter = await page.inputValue(SEL);
+      await page.screenshot({ path: path.join(OUT, "undo-" + b.__name + ".png") });
+    } catch (e) { log.push("run failed: " + String(e && e.message || e).split("\n")[0]); }
+    await ctx.close();
+    r.log = log;
+    const last = (r.bubbles || []).slice(-1)[0] || "";
+    const sent2 = (r.sent || [])[1] || "";
+    r.ok = /beta/.test(sent2) && /beta/.test(last) && !log.some((l) => /pageerror|failed|not sent/.test(l));
+    if (!r.ok) bad++;
+    console.log((r.ok ? "ok   " : "FAIL ") + "undo (#193) " + JSON.stringify(r));
+  }
+  for (const b of Object.values(browsers)) await b.close();
+  srv.close();
+  return bad ? 1 : 0;
 }
 main().catch((e) => { console.error(e); process.exit(2); });

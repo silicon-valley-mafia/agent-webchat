@@ -11,7 +11,12 @@
  *   ok      one of the LAST 4 lines STARTS with "answered-by: … <sep> routed: yes" (sep = | — – ; , or a line break;
  *           "answered by" and markdown ok). Line start + end only: a relayed Coach answer that QUOTES these strings
  *           in its body must not confirm.
- *   failed  the last lines say "routing failed", `routed: failed` or "Unknown route target" (honest, not silent).
+ *           2026-12-11 (live false alarms, CONDUCTOR put the trailer FIRST, or before 5 lines of its own notes;
+ *           widening reviewed with the Coach): also ok when the trailer is in the FIRST 3 or LAST 10 lines, but there
+ *           only (a) if the named agent matches the route id (e.g. "…Coach" for coach), (b) not as a "> " quote or a
+ *           "- " / "* " bullet. Fenced ``` blocks are ignored everywhere.
+ *   failed  those windows say "routing failed", `routed: failed` or "Unknown route target" (honest, not silent).
+ *           Failure wins over a success line in the same windows.
  *   else    "⚠ Route check" line in the message file, or "interim reply" when a reply in the same turn confirmed.
  * Turns routed to the agent's own id are skipped (LOG_AGENT_ID is set per request by main.js from the chat's agent). Coach turns confirmed without the Coach's "Skipped:" footer (the
  * Coach adds it when another agent calls it) get a soft ℹ hint. The /log answer lists closed, unconfirmed turns
@@ -24,12 +29,17 @@ const M = "[\\s*_`]*"; // markdown emphasis / code marks around the parts
 const L = "(?:^|\\n)[\\s*_`>]*"; // must START a line: a string quoted inside a sentence never counts
 export const ANSWERED_RE = new RegExp(L + "answered[- ]by:?" + M + "[^\\n|—–;]{1,120}?" + M + "(?:[|—–;,]|\\n)" + M + "routed:?" + M + "yes\\b", "i");
 export const FAILED_RE = new RegExp(L + "(?:routing failed|routed:?" + M + "failed|unknown route target)", "i");
+// Wider windows (2026-12-11): no "> " quote, no "- " / "+ " / "* " bullet; the agent name is captured for the match.
+const LS = "(?:^|\\n)[ \\t]*(?![>+-]|\\*\\s)[*_`]*";
+const NAMED_RE = new RegExp(LS + "answered[- ]by:?" + M + "([^\\n|—–;]{1,120}?)" + M + "(?:[|—–;,]|\\n)" + M + "routed:?" + M + "yes\\b", "gi");
 const FOOTER_RE = /(^|\n)[\s*_>`]*skipped\s*:/i;
 
 const MAX_SCAN = 20000;
 // trailer = last non-empty line; the separator may be a line break; "routing failed: <reason>" + `routed: failed`;
 // room for the "For page-cited answers open the Coach directly." note if an agent puts it after the trailer
 const TAIL_LINES = 4;
+const HEAD_WIDE = 3;
+const TAIL_WIDE = 10;
 
 export function routeOf(text) {
   const m = ROUTE_RE.exec(String(text || ""));
@@ -59,8 +69,25 @@ function replyText(a) {
   const s = parts.filter(Boolean).join("\n");
   return s.length > MAX_SCAN ? s.slice(-MAX_SCAN) : s;
 }
-function tail(s) {
-  return s.split("\n").filter((l) => l.trim()).slice(-TAIL_LINES).join("\n");
+/** Non-empty lines outside ``` / ~~~ fences (a pasted log or example never confirms or fails a hand-off). */
+function lines(s) {
+  const out = [];
+  let fence = null;
+  for (const l of s.split("\n")) {
+    const f = /^\s*(```|~~~)/.exec(l);
+    if (f) { fence = fence === f[1] ? null : fence || f[1]; continue; }
+    if (!fence && l.trim()) out.push(l);
+  }
+  return out;
+}
+const squash = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** A trailer in text whose agent name contains the route id ("Studio-VLSI Internship Coach" for coach). */
+function namedOk(text, route) {
+  const want = squash(route);
+  if (!want) return false;
+  NAMED_RE.lastIndex = 0;
+  for (let m; (m = NAMED_RE.exec(text)); ) if (squash(m[1]).includes(want)) return true;
+  return false;
 }
 
 /**
@@ -84,9 +111,12 @@ export function routeNotes(msgs, isUser, selfId) {
     }
     if (!cur) continue;
     const full = replyText(a);
-    const end = tail(full);
-    const ok = ANSWERED_RE.test(end);
-    const failed = !ok && FAILED_RE.test(end);
+    const ls = lines(full);
+    const end = ls.slice(-TAIL_LINES).join("\n");
+    const head = ls.slice(0, HEAD_WIDE).join("\n");
+    const wide = ls.slice(-TAIL_WIDE).join("\n");
+    const failed = FAILED_RE.test(head) || FAILED_RE.test(wide); // failure wins
+    const ok = !failed && (ANSWERED_RE.test(end) || namedOk(head, cur.route) || namedOk(wide, cur.route));
     if (ok || failed) cur.ok = true;
     notes[i] = { route: cur.route, turn: cur.turn, ok, failed, footer: FOOTER_RE.test(full) };
     cur.members.push(i);

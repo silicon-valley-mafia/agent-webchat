@@ -175,3 +175,11 @@ test("guard 4: quoted or bulleted copies in the wider windows do not count", () 
   assert.equal(note1("intro\n\n* answered-by: Studio-VLSI Internship Coach | routed: yes" + far).ok, false);
   assert.equal(note1("intro\n\n**answered-by:** Studio-VLSI Internship Coach | routed: yes" + far).ok, true, "bold still fine");
 });
+
+test("guard 1b: whole words only - RFAST does not confirm [route: fast]", () => {
+  const far = "\n- x\n- y\n- z\n- w\n- v";
+  assert.equal(note1("intro\n\nanswered-by: VX-03-RFAST | routed: yes" + far, "fast").ok, false);
+  assert.equal(note1("intro\n\nanswered-by: VX-03-FAST | routed: yes" + far, "fast").ok, true);
+  assert.equal(note1("intro\n\nanswered-by: VX-11 Page Finder | routed: yes" + far, "vx-11").ok, true, "multi-word id");
+  assert.equal(note1("intro\n\nanswered-by: GPT Helper | routed: yes" + far, "gp").ok, false);
+});

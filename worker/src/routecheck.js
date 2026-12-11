@@ -13,7 +13,7 @@
  *           in its body must not confirm.
  *           2026-12-11 (live false alarms, CONDUCTOR put the trailer FIRST, or before 5 lines of its own notes;
  *           widening reviewed with the Coach): also ok when the trailer is in the FIRST 3 or LAST 10 lines, but there
- *           only (a) if the named agent matches the route id (e.g. "…Coach" for coach), (b) not as a "> " quote or a
+ *           only (a) if the named agent holds the route id as whole words (e.g. "…Coach" for coach, never "RFAST" for fast), (b) not as a "> " quote or a
  *           "- " / "* " bullet. Fenced ``` blocks are ignored everywhere.
  *   failed  those windows say "routing failed", `routed: failed` or "Unknown route target" (honest, not silent).
  *           Failure wins over a success line in the same windows.
@@ -80,13 +80,19 @@ function lines(s) {
   }
   return out;
 }
-const squash = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-/** A trailer in text whose agent name contains the route id ("Studio-VLSI Internship Coach" for coach). */
+const words = (s) => String(s || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/**
+ * A trailer in text whose agent name holds the route id as WHOLE words, in order ("Studio-VLSI Internship Coach" for
+ * coach). Not a substring: "VX-03-RFAST" must not confirm [route: fast] (Coach review 2026-12-11).
+ */
 function namedOk(text, route) {
-  const want = squash(route);
-  if (!want) return false;
+  const want = words(route);
+  if (!want.length) return false;
   NAMED_RE.lastIndex = 0;
-  for (let m; (m = NAMED_RE.exec(text)); ) if (squash(m[1]).includes(want)) return true;
+  for (let m; (m = NAMED_RE.exec(text)); ) {
+    const name = words(m[1]);
+    for (let i = 0; i + want.length <= name.length; i++) if (want.every((w, j) => name[i + j] === w)) return true;
+  }
   return false;
 }
 

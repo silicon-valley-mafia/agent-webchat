@@ -136,3 +136,42 @@ test("page banner: agent name, page-cite note for the Coach, once per turn, comb
   assert.match(both.text, /^📎 a ⚠ This reply/);
   assert.equal(R.combine([null]), null);
 });
+
+// 2026-12-11: CONDUCTOR put the trailer FIRST, or before 5 lines of its own notes -> false "⚠ Route check".
+// Wider windows (first 3 / last 10 lines) reviewed with the Coach, with 4 guards: name must match the route,
+// fenced blocks ignored, failure wins, "> " / "- " / "* " copies never count.
+test("live 15:42:55: trailer as the FIRST line (CONDUCTOR) confirms", () => {
+  const t = "answered-by: Studio-VLSI Internship Coach | routed: yes\n\nHi! I am your VLSI Internship Coach. I can help with:\n\n- a\n- b\n- c\n- d\n\nWhat would you like to work on today?\n\n**Suggested next step:** try modules.\n\nNote: SharePoint knowledge and book page lookups need a signed-in user, so they were skipped.";
+  assert.equal(note1(t).ok, true);
+});
+
+test("live 15:37:34: trailer followed by CONDUCTOR's own 5-line section confirms", () => {
+  const t = "Here is the Coach's reply, unchanged:\n\n" + "body\n".repeat(30) + "\nSkipped: SharePoint knowledge search.\n\nanswered-by: Studio-VLSI Internship Coach | routed: yes\n\n**What I verified myself**\n- The folder exists.\n- /app/created/ is still empty.\n- The upload note names another repo.\n- I passed on a claim without checking it first.";
+  assert.equal(note1(t).ok, true);
+});
+
+test("guard 1: in the wider windows the named agent must match the route", () => {
+  const far = "\n- x\n- y\n- z\n- w\n- v";
+  assert.equal(note1("intro\n\nanswered-by: VX-06-CONDUCTOR | routed: yes" + far).ok, false, "conductor trailer for a coach route");
+  assert.equal(note1("intro\n\nanswered-by: Studio-VLSI Internship Coach | routed: yes" + far).ok, true);
+  assert.equal(note1("answered-by: SPARK | routed: yes\n\nbody\n\nmore\n\nlast\n\nend\n\nreally end").ok, false, "head, wrong name");
+});
+
+test("guard 2: fenced code blocks never confirm or fail", () => {
+  assert.equal(note1("Example log:\n```\nanswered-by: Studio-VLSI Internship Coach | routed: yes\n```\nThat is how it looks.").ok, false);
+  assert.equal(note1("```\nrouting failed: x\n```\nall fine").failed, false);
+});
+
+test("guard 3: failure wins over a success line in the windows", () => {
+  const n = note1("routing failed: blocked by threat detection\n\n`routed: failed`\n\nanswered-by: Studio-VLSI Internship Coach | routed: yes");
+  assert.equal(n.failed, true);
+  assert.equal(n.ok, false);
+});
+
+test("guard 4: quoted or bulleted copies in the wider windows do not count", () => {
+  const far = "\n- x\n- y\n- z\n- w\n- v";
+  assert.equal(note1("intro\n\n> answered-by: Studio-VLSI Internship Coach | routed: yes" + far).ok, false);
+  assert.equal(note1("intro\n\n- answered-by: Studio-VLSI Internship Coach | routed: yes" + far).ok, false);
+  assert.equal(note1("intro\n\n* answered-by: Studio-VLSI Internship Coach | routed: yes" + far).ok, false);
+  assert.equal(note1("intro\n\n**answered-by:** Studio-VLSI Internship Coach | routed: yes" + far).ok, true, "bold still fine");
+});

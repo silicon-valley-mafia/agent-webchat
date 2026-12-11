@@ -109,7 +109,7 @@ const INIT = (skin, theme) => `(() => {
             o.next && o.next(id); o.complete && o.complete();
             act.next(Object.assign({}, a, { id, timestamp: stamp(), conversation: { id: conv } }));
             if (a.type === "message") { window.__awFake.sent++; window.__awFake.texts.push(a.text || ""); setTimeout(() => bot(REPLY), 150); }
-          }, 20);
+          }, window.__awEchoDelay || 20);
           return { unsubscribe() {} };
         } };
       },
@@ -355,6 +355,7 @@ async function undoCheck(browsers, srv) {
     const ctx = await b.newContext({ ...ctxOpts, serviceWorkers: "block" });
     await ctx.route(WORKER + "/**", mockWorker);
     await ctx.addInitScript(INIT("classic", "light"));
+    await ctx.addInitScript("window.__awEchoDelay = 1500;");
     const page = await ctx.newPage();
     const log = [];
     page.on("dialog", (d) => { log.push("dialog: " + d.message()); d.accept(); });
@@ -370,7 +371,7 @@ async function undoCheck(browsers, srv) {
       // longer than 24 letters: the old prefix match (#193) paired the new bubble with this prompt
       await page.keyboard.type("please explain the uart transmitter state machine");
       await page.keyboard.press("Enter");
-      await page.waitForFunction(() => window.__awFake.sent >= 1, null, { timeout: 5000 });
+      await page.waitForFunction(() => window.__awFake.sent >= 1, null, { timeout: 8000 });
       await page.waitForTimeout(900);
       await page.click(SEL);
       await page.keyboard.press("Control+z");
@@ -381,7 +382,7 @@ async function undoCheck(browsers, srv) {
       await page.waitForTimeout(200);
       r.typed = await page.inputValue(SEL);
       await page.keyboard.press("Enter");
-      await page.waitForFunction(() => window.__awFake.sent >= 2, null, { timeout: 5000 }).catch(() => log.push("second message not sent"));
+      await page.waitForFunction(() => window.__awFake.sent >= 2, null, { timeout: 8000 }).catch(() => log.push("second message not sent"));
       await page.waitForTimeout(2500);
       r.sent = await page.evaluate(() => window.__awFake.texts);
       r.bubbles = await userBubbles();

@@ -57,6 +57,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
         run: BROWSERS=chromium node tests/layouts/run.mjs --mode selftest --out layout-selftest
+      - name: Ctrl+Z resend check (TODO-6 #193)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
+        run: node tests/layouts/run.mjs --mode undo --out layout-report
       - name: Run the checks
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright

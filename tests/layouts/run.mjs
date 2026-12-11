@@ -360,13 +360,15 @@ async function undoCheck(browsers, srv) {
     page.on("dialog", (d) => { log.push("dialog: " + d.message()); d.accept(); });
     page.on("pageerror", (e) => log.push("pageerror: " + String(e && e.message || e).slice(0, 200)));
     const SEL = "#chatwrap .webchat__send-box textarea, #chatwrap .webchat__send-box input[type=text]";
-    const userBubbles = () => page.evaluate(() => [...document.querySelectorAll("#chatwrap .webchat__bubble--from-user")].map((e) => e.innerText.trim()));
+    // what the person SEES: the rendered prompt (.aw-prompt) when gfm.js drew one, else the bubble text
+    const userBubbles = () => page.evaluate(() => [...document.querySelectorAll("#chatwrap .webchat__bubble--from-user")].map((e) => { const v = e.querySelector(".aw-prompt"); return (v ? v.innerText : e.innerText).trim(); }));
     let r = { browser: b.__name };
     try {
       await page.goto(BASE + "/", { waitUntil: "load", timeout: 45000 });
       await page.waitForSelector("#chatwrap .webchat__bubble", { timeout: 20000 });
       await page.click(SEL);
-      await page.keyboard.type("first prompt alpha");
+      // longer than 24 letters: the old prefix match (#193) paired the new bubble with this prompt
+      await page.keyboard.type("please explain the uart transmitter state machine");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => window.__awFake.sent >= 1, null, { timeout: 5000 });
       await page.waitForTimeout(900);
@@ -380,7 +382,7 @@ async function undoCheck(browsers, srv) {
       r.typed = await page.inputValue(SEL);
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => window.__awFake.sent >= 2, null, { timeout: 5000 }).catch(() => log.push("second message not sent"));
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(2500);
       r.sent = await page.evaluate(() => window.__awFake.texts);
       r.bubbles = await userBubbles();
       r.boxAfter = await page.inputValue(SEL);

@@ -449,7 +449,20 @@
     var a = root.__agentWebchat, s = a && a.cur ? a.cur() : null, st = s && s.store;
     if (!st || !root.AgentTime || !root.AgentTime.match) return null;
     try {
-      var act = root.AgentTime.match(st.getState().activities || [], shown, fromUser, null);
+      var acts = st.getState().activities || [];
+      // #193: a prompt must match on its WHOLE text. AgentTime.match compares the first 24 letters and skips a send
+      // that has no server timestamp yet, so "old prompt" + more text (Ctrl+Z, Reuse) was drawn as the OLD prompt
+      // and cached for good. Newest first, pending sends included; no exact match = show the DOM text (re-checked).
+      if (fromUser) {
+        var T = root.AgentTime, want = T.norm(T.visible(shown));
+        for (var i = acts.length - 1; i >= 0; i--) {
+          var u = acts[i];
+          if (!u || u.type !== "message" || typeof u.text !== "string" || !(u.from && u.from.role === "user")) continue;
+          if (T.norm(T.visible(actText(u))) === want) return u;
+        }
+        return null;
+      }
+      var act = root.AgentTime.match(acts, shown, fromUser, null);
       return act && typeof act.text === "string" ? act : null;
     } catch (e) { return null; }
   }

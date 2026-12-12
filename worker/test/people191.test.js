@@ -190,7 +190,8 @@ test("#191 wiring: /people routed by main.js with its own CORS preflight; page f
   const main = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   assert.match(main, /"\/people"/);
   assert.match(main, /handlePeople\(request, env, originOf\(request, env\), registry\)/);
-  const html = fs.readFileSync(new URL("../../web/people.html", import.meta.url), "utf8");
+  // #199: the People page lives in admin.html (👥 tab); people.html only forwards there (admin199.test.js).
+  const html = fs.readFileSync(new URL("../../web/admin.html", import.meta.url), "utf8");
   assert.match(html, /src="config\.js"/);
   assert.match(html, /src="people\.js"/);
 });

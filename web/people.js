@@ -1,4 +1,5 @@
 /* agent-webchat TODO-6 #191: 👥 People page (web/people.html) - add / edit / remove web chat users.
+ * TODO-6 #199: lives in the 👥 tab of admin.html now (people.html only forwards there).
  * Talks to the Worker's POST /people (worker/src/peopleadmin.js; owner code only by default). The owner code is read
  * from this browser's saved chat code (localStorage agentAccessCode) or typed here once.
  * Agents: tap the chips, or type ids separated by commas - both stay in sync.
@@ -37,6 +38,8 @@
     origin_not_allowed: "This page's address is not in the Worker's ALLOWED_ORIGINS."
   };
   api.why = function (j) { j = j || {}; return (WHY[j.error] || j.error || "Something went wrong") + (j.agent ? ": " + j.agent : ""); };
+  /** The chat's address from this page's address (admin.html#people, people.html, ...). */
+  api.chatUrl = function (href) { return String(href || "").split("#")[0].split("?")[0].replace(/[^/]*$/, ""); };
   /** The message the owner sends to the new person. */
   api.invite = function (name, code, pageUrl) {
     return "Hi " + name + ", here is your access to the agent web chat:\n" + pageUrl + "\nAccess code: " + code + "\nKeep it private; it works only for you.";
@@ -46,6 +49,8 @@
   function say(text, kind) { var m = $("msg"); m.textContent = text; m.className = kind || ""; m.hidden = !text; }
   function code() {
     if (st.code) return st.code;
+    var A = root.AgentAdmin && root.AgentAdmin.code && root.AgentAdmin.code(); // #199: signed in on the admin page
+    if (A) return A;
     try { return root.localStorage.getItem("agentAccessCode") || ""; } catch (e) { return ""; }
   }
   function call(body) {
@@ -199,6 +204,7 @@
   api.state = function () { return { configured: !!base, loaded: !!st.data, people: st.data ? st.data.people.length : 0, editing: st.editing }; };
   root.AgentPeople = api;
   if (!doc || !doc.getElementById || !$("rows")) return;
+  api.reload = load;
   $("signinform").addEventListener("submit", function (e) { e.preventDefault(); st.code = $("code").value.trim(); load(); });
   $("addbtn").addEventListener("click", function () { openEdit(null); });
   $("reload").addEventListener("click", load);
@@ -208,7 +214,7 @@
   $("fname").addEventListener("input", function () { $("fslug").textContent = $("fname").value.trim() ? api.slug($("fname").value) : "-"; });
   $("nccopy").addEventListener("click", function () { copy($("nccode").textContent, "Code"); });
   $("ncmsg").addEventListener("click", function () {
-    copy(api.invite($("ncname").textContent, $("nccode").textContent, root.location.href.replace(/people\.html.*$/, "")), "Invite message");
+    copy(api.invite($("ncname").textContent, $("nccode").textContent, api.chatUrl(root.location.href)), "Invite message");
   });
   $("ncclose").addEventListener("click", function () { $("newcode").hidden = true; $("nccode").textContent = ""; });
   if (code()) load(); else { $("signin").hidden = false; }

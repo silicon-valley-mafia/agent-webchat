@@ -12,47 +12,122 @@
     .kv > span:first-child { min-width: 180px; color: var(--muted); }
     td input[type="number"] { width: 7em; }
     #left { font-variant-numeric: tabular-nums; }
+    #amsg, #adminoff { margin: 10px 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); }
+    #amsg.bad, #adminoff { border-color: var(--bad); color: var(--bad); }
+    #amsg.good { border-color: var(--good); color: var(--good); }
+    nav.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    nav.tabs a { text-decoration: none; color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; background: var(--panel); }
+    nav.tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+    tr.group td { background: var(--bg); font-weight: 600; font-size: 13px; color: var(--muted); }
+    #idlefind { width: 100%; margin: 6px 0 10px; }
   </style>
 </head>
 <body>
-  <!-- TODO-6 #198: web chat admin page. Worker: POST /admin (worker/src/adminpage.js). On only while the Worker's
-       ADMIN_UNTIL is in the future (workflow .github/workflows/admin-page.yml, default 15 minutes). -->
+  <!-- TODO-6 #198: web chat admin page. Worker: POST /admin (worker/src/adminpage.js). Status / Idle chats / Admin access
+       work only while the Worker's ADMIN_UNTIL is in the future (workflow .github/workflows/admin-page.yml, default 15
+       minutes). TODO-6 #199: one page with tabs (#status, #people, #idle, #access); the People tab (former people.html,
+       POST /people) works whether the admin window is on or not. -->
   <header>
     <h1>🛠 Admin</h1>
     <span class="muted" id="left"></span>
     <a href="./" class="back">← Back to the chat</a>
   </header>
   <main>
-    <section id="signin" hidden>
+    <section id="asignin" hidden>
       <p>Your chat access code (owner, or a person allowed to use this page). It stays in this browser only.</p>
-      <form id="signinform"><input id="code" type="password" autocomplete="current-password" placeholder="Access code" required /> <button type="submit">Open</button></form>
+      <form id="asigninform"><input id="acode" type="password" autocomplete="current-password" placeholder="Access code" required /> <button type="submit">Open</button></form>
     </section>
-    <div id="msg" role="status" hidden></div>
+    <div id="amsg" role="status" hidden></div>
     <div id="body" hidden>
-      <section class="card">
-        <h2>Status</h2>
-        <div id="status"></div>
-        <div class="bar"><button type="button" id="reload">↻ Reload</button> <a href="people.html">👥 People page</a></div>
-      </section>
-      <section class="card">
-        <h2>Idle chats end after (#195)</h2>
-        <p class="muted">Hours without a message; <b>0 = never</b>; empty = use the next level. The most specific wins: <b>person &gt; agent &gt; everyone</b>. The owner never expires unless the owner's own row sets hours. Saved in config/people.json (takes effect within about a minute).</p>
-        <table>
-          <thead><tr><th>Who</th><th>Hours</th><th>Now applies</th><th></th></tr></thead>
-          <tbody id="idlerows"></tbody>
-        </table>
-      </section>
-      <section class="card" id="adminsec">
-        <h2>Who may open this page</h2>
-        <p class="muted" id="whotext"></p>
-        <table>
-          <thead><tr><th>Person</th><th>May open the admin page</th></tr></thead>
-          <tbody id="adminrows"></tbody>
-        </table>
-      </section>
+      <nav class="tabs" aria-label="Admin pages">
+        <a href="#status" data-tab="status">📊 Status</a>
+        <a href="#people" data-tab="people">👥 People &amp; agents</a>
+        <a href="#idle" data-tab="idle">⏳ Idle chats</a>
+        <a href="#access" data-tab="access">🔐 Admin access</a>
+      </nav>
+      <div id="adminoff" hidden></div>
+
+      <div data-panel="status">
+        <section class="card">
+          <h2>Status</h2>
+          <div id="status"></div>
+          <div class="bar"><button type="button" id="areload">↻ Reload</button></div>
+        </section>
+      </div>
+
+      <div data-panel="people" hidden>
+        <p class="muted">Who may use the chat and which agents each person may open (owner code only; works even while the admin window is off).</p>
+        <section id="signin" hidden>
+          <p>Owner access code (the one you use for the chat). It stays in this browser only.</p>
+          <form id="signinform"><input id="code" type="password" autocomplete="current-password" placeholder="Access code" required /> <button type="submit">Open</button></form>
+        </section>
+        <div id="msg" role="status" hidden></div>
+        <div id="newcode" hidden>
+          <h2>New access code for <span id="ncname"></span></h2>
+          <p>Shown <b>once</b> - copy it now and send it to the person. Only a fingerprint (hash) is stored, so nobody can read it back later; if it is lost, give the person a new code.</p>
+          <p><code id="nccode"></code> <button type="button" id="nccopy">📋 Copy code</button> <button type="button" id="ncmsg">📋 Copy invite message</button></p>
+          <button type="button" id="ncclose">Done</button>
+        </div>
+        <section id="list" hidden>
+          <div class="bar"><button type="button" id="addbtn" class="primary">+ Add person</button> <button type="button" id="reload">↻ Reload</button></div>
+          <table>
+            <thead><tr><th>Name</th><th>Agents</th><th>Limits</th><th></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <h3>Set in Worker secrets (read only here)</h3>
+          <p class="muted">These people are defined in the <code>ACCESS_CODE</code> / <code>ACCESS_CODES</code> secrets. Their names can't be reused here. To manage one here instead: add them here under the same name after removing them from the secret.</p>
+          <ul id="secret"></ul>
+        </section>
+        <form id="edit" hidden>
+          <h2 id="edittitle">Add person</h2>
+          <label>Name <input id="fname" maxlength="60" required placeholder="e.g. Ravi" /></label>
+          <p class="muted">Their logs folder: <code id="fslug">-</code></p>
+          <fieldset>
+            <legend>Agents they may open (tap to pick, or type ids separated by commas)</legend>
+            <div id="fchips" class="chips"></div>
+            <input id="fagents" placeholder="fyp, spark   (or * for every agent)" />
+          </fieldset>
+          <label>Opens first <select id="fdefault"><option value="">(first allowed)</option></select></label>
+          <label>Role <select id="frole"><option value="user">user</option><option value="readOnly">readOnly</option></select></label>
+          <details>
+            <summary>Limits (optional)</summary>
+            <label>Code stops working after (IST day) <input id="fexpires" type="date" /></label>
+            <label>Requests per minute <input id="frate" type="number" min="1" max="1000" placeholder="no own limit" /></label>
+            <label><input id="fuploads" type="checkbox" checked /> Save their uploaded files to GitHub</label>
+            <label>Largest file saved (MB) <input id="fupmax" type="number" min="1" max="100000" placeholder="no limit" /></label>
+          </details>
+          <label id="fnewcodewrap" hidden><input id="fnewcode" type="checkbox" /> Give a new access code (the old one stops working)</label>
+          <p id="fother" class="muted" hidden></p>
+          <div class="bar"><button type="submit" class="primary" id="fsave">Save</button> <button type="button" id="fcancel">Cancel</button></div>
+        </form>
+      </div>
+
+      <div data-panel="idle" hidden>
+        <section class="card">
+          <h2>Idle chats end after (#195)</h2>
+          <p class="muted">Hours without a message; <b>0 = never</b>; empty = use the next level. The most specific wins: <b>person &gt; agent &gt; everyone</b>. The owner never expires unless the owner's own row sets hours. Saved in config/people.json (takes effect within about a minute).</p>
+          <input id="idlefind" type="search" placeholder="Find an agent or person…" aria-label="Find an agent or person" />
+          <table>
+            <thead><tr><th>Who</th><th>Hours</th><th>Now applies</th><th></th></tr></thead>
+            <tbody id="idlerows"></tbody>
+          </table>
+        </section>
+      </div>
+
+      <div data-panel="access" hidden>
+        <section class="card" id="adminsec">
+          <h2>Who may open this page</h2>
+          <p class="muted" id="whotext"></p>
+          <table>
+            <thead><tr><th>Person</th><th>May open the admin page</th></tr></thead>
+            <tbody id="adminrows"></tbody>
+          </table>
+        </section>
+      </div>
     </div>
   </main>
   <script src="config.js"></script>
   <script src="admin.js"></script>
+  <script src="people.js"></script>
 </body>
 </html>

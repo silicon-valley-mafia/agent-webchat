@@ -3,7 +3,9 @@
  *
  * Where: <CONFIG_REPO or LOG_REPO> at branch CONFIG_BRANCH (wrangler.toml: agent-webchat-config @ main), file
  * CONFIG_PATH (default config/people.json). Read with CONFIG_TOKEN, else AGENT_SYSTEM_PAT (the agent system's PAT,
- * owner decision 2026-11-28 00:12 IST), else LOG_REPO_TOKEN. Nothing in the Worker ever writes there.
+ * owner decision 2026-11-28 00:12 IST), else LOG_REPO_TOKEN. This file only reads; the one writer is the admin People
+ * page (src/peopleadmin.js, TODO-6 #191), which saves config/people.json with PEOPLE_WRITE_TOKEN, else the ops App,
+ * else this config token.
  * Cached per isolate for CONFIG_TTL_SEC (default 60), so an edit takes effect within about a minute, no redeploy.
  *
  * {

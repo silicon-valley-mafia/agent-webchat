@@ -62,7 +62,7 @@ test("#198 pure: adminView lists levels, people (owner marked), admin flags", ()
   const v = adminView(raw, env, [{ id: "github", name: "GitHub Agent" }, { id: "coach", name: "Coach" }]);
   assert.equal(v.idle.global, 6);
   assert.equal(v.idle.envDefault, 24);
-  assert.deepEqual(v.idle.agents, [{ id: "github", name: "GitHub Agent", hours: undefined }, { id: "coach", name: "Coach", hours: 2 }]);
+  assert.deepEqual(v.idle.agents.map((a) => [a.id, a.name, a.hours]), [["github", "GitHub Agent", undefined], ["coach", "Coach", 2]]); // #200 added look fields
   const ravi = v.idle.people.find((p) => p.slug === "ravi"), dee = v.idle.people.find((p) => p.slug === "deepesh");
   assert.equal(ravi.adminPage, true);
   assert.equal(ravi.hours, 0);

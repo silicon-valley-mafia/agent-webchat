@@ -44,11 +44,40 @@
     not_admin: "This access code may not open the admin page.", owner_only: "Only the owner code can change that.",
     bad_access_code: "That access code was not accepted.", config_off: "The Worker has no config repo (CONFIG_BRANCH).",
     config_not_writable: "The Worker can read but not write agent-webchat-config (same one-time fix as the People page: ops App repository access or a PEOPLE_WRITE_TOKEN secret).",
-    bad_hours: "Hours: 0 to 8760, or empty.", busy_try_again: "The file was changing at the same time - try again.",
+    bad_hours: "Hours: 0 to 8760, or empty.", bad_look: "That value is not allowed (name up to 60, initials up to 3, colour #rrggbb, description up to 200 characters)",
+    unknown_agent: "Unknown agent", busy_try_again: "The file was changing at the same time - try again.",
     rate_limited: "Too many requests - wait a minute.", origin_not_allowed: "This page's address is not in the Worker's ALLOWED_ORIGINS."
   };
-  api.why = function (j) { j = j || {}; return WHY[j.error] || j.error || "Something went wrong"; };
-  var TABS = ["status", "people", "idle", "access"];
+  api.why = function (j) { j = j || {}; return (WHY[j.error] || j.error || "Something went wrong") + (j.key ? ": " + j.key : "") + (j.agent ? ": " + j.agent : ""); };
+  /** TODO-6 #200: colours spread around the wheel, readable on light and dark themes. */
+  api.PALETTE = ["#7c3aed", "#c2410c", "#15803d", "#2563eb", "#db2777", "#0891b2", "#ca8a04", "#dc2626", "#4f46e5", "#059669", "#9333ea", "#ea580c", "#0d9488", "#be123c", "#65a30d", "#0369a1"];
+  /** Avatar initials when none are set: "baAB01" -> "AB1" (naming scheme), "Code Coach" -> "CC", else the first 2 letters. */
+  api.initialsFor = function (name, id) {
+    var n = String(name || id || "").trim();
+    var m = /^[a-z]{2}([A-Z]{2})0*(\d+)$/.exec(n); // baAB01 -> AB1, gaAB02 -> AB2
+    if (m) return (m[1] + m[2]).slice(0, 3);
+    var words = n.split(/[\s_-]+/).filter(Boolean);
+    if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
+    return n.slice(0, 2).toUpperCase();
+  };
+  /** Next palette colours not used yet (in order), for `count` agents. */
+  api.pickColors = function (used, count) {
+    var u = (used || []).map(function (c) { return String(c).toLowerCase(); }), out = [];
+    api.PALETTE.forEach(function (c) { if (out.length < count && u.indexOf(c) < 0) out.push(c); });
+    for (var i = 0; out.length < count; i++) out.push(api.PALETTE[i % api.PALETTE.length]); // more agents than colours
+    return out;
+  };
+  /** Only the keys that differ from what the config file holds now ("" = remove). */
+  api.lookChanges = function (own, form) {
+    var ch = {};
+    ["name", "initials", "color", "description"].forEach(function (k) {
+      var a = String((own && own[k]) || ""), b = String((form && form[k]) || "").trim();
+      if (k === "color") { a = a.toLowerCase(); b = b.toLowerCase(); }
+      if (a !== b) ch[k] = b;
+    });
+    return ch;
+  };
+  var TABS = ["status", "people", "agents", "idle", "access"];
   /** "#idle" -> "idle"; anything unknown -> "status". */
   api.tab = function (hash) { var t = String(hash || "").replace(/^#/, "").toLowerCase(); return TABS.indexOf(t) >= 0 ? t : "status"; };
   /** /health quota -> "logs 7998 of 8000 left · artifacts 8000 of 8000 left" (was raw JSON). */
@@ -166,6 +195,7 @@
     group(tb, "People (" + d.idle.people.length + ")");
     d.idle.people.forEach(function (p) { idleRow(tb, "Person: " + p.name + (p.owner ? " (owner)" : ""), "person", p.slug, p.hours, levels, p.owner); });
     filterIdle();
+    paintLooks();
     $("whotext").textContent = d.who === "admins"
       ? "ADMIN_PAGE_WHO = admins: the owner and the people ticked below. Normal codes never open it."
       : d.who === "owner" ? "ADMIN_PAGE_WHO = owner: only the owner code opens this page. Ticks below count once it is set to admins (wrangler.toml)." : "ADMIN_PAGE_WHO = off.";
@@ -192,7 +222,69 @@
     });
     if (!ar.children.length) ar.appendChild(el("tr")).appendChild(el("td", "No people in config/people.json yet (add them on the 👥 People tab)."));
   }
-  function clearAdmin() { $("idlerows").innerHTML = ""; $("adminrows").innerHTML = ""; $("whotext").textContent = ""; }
+  // ---------- TODO-6 #200: agent looks ----------
+  function lookRow(tb, a) {
+    var own = a.look || {}, tr = el("tr"), first = el("td");
+    var sw = el("span", null, "sw");
+    sw.style.background = a.color || "transparent";
+    first.appendChild(sw);
+    first.appendChild(el("span", a.id));
+    tr.appendChild(first);
+    function text(k, ph, cls, max) {
+      var td = el("td"), i = el("input");
+      i.type = "text"; i.maxLength = max; i.value = own[k] || ""; i.placeholder = ph || ""; if (cls) i.className = cls;
+      i.setAttribute("aria-label", k + " for " + a.id);
+      td.appendChild(i); tr.appendChild(td);
+      return i;
+    }
+    var name = text("name", a.name, "", 60), ini = text("initials", a.initials || api.initialsFor(a.name, a.id), "ini", 3);
+    var ctd = el("td"), on = el("input"), col = el("input");
+    on.type = "checkbox"; on.checked = !!own.color; on.setAttribute("aria-label", "Use a colour for " + a.id);
+    col.type = "color"; col.value = own.color || a.color || "#7c3aed"; col.disabled = !on.checked;
+    col.setAttribute("aria-label", "Colour for " + a.id);
+    on.addEventListener("change", function () { col.disabled = !on.checked; mark(); });
+    col.addEventListener("input", function () { sw.style.background = col.value; mark(); });
+    ctd.appendChild(on); ctd.appendChild(col); tr.appendChild(ctd);
+    var desc = text("description", a.description, "", 200);
+    var acts = el("td", null, "acts"), b = el("button", "Save");
+    b.type = "button";
+    function form() { return { name: name.value, initials: ini.value, color: on.checked ? col.value : "", description: desc.value }; }
+    function mark() { tr.className = Object.keys(api.lookChanges(own, form())).length ? "changed" : ""; }
+    [name, ini, desc].forEach(function (i) { i.addEventListener("input", mark); });
+    b.addEventListener("click", function () {
+      var ch = api.lookChanges(own, form());
+      if (!Object.keys(ch).length) { say("Nothing changed for " + a.id + ".", ""); return; }
+      b.disabled = true;
+      call({ op: "setAgent", id: a.id, look: ch }).then(function (j) {
+        b.disabled = false;
+        if (j.error) { say(api.why(j), "bad"); return; }
+        say("Saved " + a.id + " (" + Object.keys(ch).join(", ") + "). Reload the chat in about a minute to see it.", "good");
+        load();
+      });
+    });
+    acts.appendChild(b); tr.appendChild(acts);
+    tr._fill = function (c) { // used by "Suggest": fills empty fields only, the owner still presses Save
+      if (!on.checked) { on.checked = true; col.disabled = false; col.value = c; sw.style.background = c; }
+      if (!ini.value && !a.initials) ini.value = api.initialsFor(a.name, a.id);
+      mark();
+    };
+    tr._needs = !own.color && !a.color;
+    tb.appendChild(tr);
+  }
+  function paintLooks() {
+    var tb = $("lookrows"), d = st.data;
+    tb.innerHTML = "";
+    (d.idle.agents || []).forEach(function (a) { lookRow(tb, a); });
+  }
+  function fillLooks() {
+    var rows = [].filter.call($("lookrows").children, function (tr) { return tr._needs && tr.className !== "changed"; });
+    if (!rows.length) { say("Every agent already has a colour.", ""); return; }
+    var used = ((st.data && st.data.idle.agents) || []).map(function (a) { return a.color; }).filter(Boolean);
+    var cols = api.pickColors(used, rows.length);
+    rows.forEach(function (tr, i) { tr._fill(cols[i]); });
+    say("Suggested for " + rows.length + " agent(s) - check them and press Save on each row you want to keep.", "good");
+  }
+  function clearAdmin() { $("lookrows").innerHTML = ""; $("idlerows").innerHTML = ""; $("adminrows").innerHTML = ""; $("whotext").textContent = ""; }
   function load() {
     if (!code()) { $("asignin").hidden = false; return Promise.resolve(); }
     var h = base ? root.fetch(base + "/health?quota=1&repos=1").then(function (r) { return r.json(); }).catch(function () { return { ok: false }; }) : Promise.resolve({});
@@ -230,6 +322,7 @@
   });
   $("areload").addEventListener("click", function () { say(""); load(); });
   $("idlefind").addEventListener("input", filterIdle);
+  $("lookfill").addEventListener("click", fillLooks);
   root.addEventListener("hashchange", showTab);
   showTab();
   setInterval(function () {

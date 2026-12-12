@@ -20,12 +20,17 @@
     nav.tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; }
     tr.group td { background: var(--bg); font-weight: 600; font-size: 13px; color: var(--muted); }
     #idlefind { width: 100%; margin: 6px 0 10px; }
+    #lookrows input[type="text"] { width: 100%; min-width: 5em; }
+    #lookrows input.ini { width: 4.5em; min-width: 0; }
+    #lookrows input[type="color"] { width: 3em; padding: 2px; vertical-align: middle; }
+    #lookrows .sw { display: inline-block; width: 4px; height: 1.4em; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+    #lookrows tr.changed td:first-child { font-weight: 700; }
   </style>
 </head>
 <body>
   <!-- TODO-6 #198: web chat admin page. Worker: POST /admin (worker/src/adminpage.js). Status / Idle chats / Admin access
        work only while the Worker's ADMIN_UNTIL is in the future (workflow .github/workflows/admin-page.yml, default 15
-       minutes). TODO-6 #199: one page with tabs (#status, #people, #idle, #access); the People tab (former people.html,
+       minutes). TODO-6 #199: one page with tabs (#status, #people, #agents (#200), #idle, #access); the People tab (former people.html,
        POST /people) works whether the admin window is on or not. -->
   <header>
     <h1>🛠 Admin</h1>
@@ -42,6 +47,7 @@
       <nav class="tabs" aria-label="Admin pages">
         <a href="#status" data-tab="status">📊 Status</a>
         <a href="#people" data-tab="people">👥 People &amp; agents</a>
+        <a href="#agents" data-tab="agents">🎨 Agent looks</a>
         <a href="#idle" data-tab="idle">⏳ Idle chats</a>
         <a href="#access" data-tab="access">🔐 Admin access</a>
       </nav>
@@ -100,6 +106,18 @@
           <p id="fother" class="muted" hidden></p>
           <div class="bar"><button type="submit" class="primary" id="fsave">Save</button> <button type="button" id="fcancel">Cancel</button></div>
         </form>
+      </div>
+
+      <div data-panel="agents" hidden>
+        <section class="card">
+          <h2>Agent looks (#200)</h2>
+          <p class="muted">Display name, initials (avatar), colour and description of every agent, for everyone. Empty = the default (the AGENTS secret, else the id). Saved in config/people.json (agents.&lt;id&gt;; takes effect within about a minute, reload the chat to see it).</p>
+          <div class="bar"><button type="button" id="lookfill">🎨 Suggest colours + initials for agents that have none</button></div>
+          <table>
+            <thead><tr><th>Agent</th><th>Name</th><th>Initials</th><th>Colour</th><th>Description</th><th></th></tr></thead>
+            <tbody id="lookrows"></tbody>
+          </table>
+        </section>
       </div>
 
       <div data-panel="idle" hidden>

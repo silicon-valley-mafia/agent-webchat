@@ -94,3 +94,25 @@ test("time: format gives date, time with seconds and zone", () => {
 
 // TODO #56 / #57 / #58 tests live in gfm.test.js; imported here so the CI test list stays unchanged.
 import "./gfm.test.js";
+
+test("rail #147: other devices are off by default and only on when ticked", () => {
+  assert.equal(R.otherOn(null, true), false, "never ticked = off");
+  assert.equal(R.otherOn(undefined, undefined), false);
+  assert.equal(R.otherOn("0", true), false);
+  assert.equal(R.otherOn("1", true), true);
+  assert.equal(R.otherOn("1", undefined), true);
+  assert.equal(R.otherOn("1", false), false, "config.js otherDevices: false hides it even when ticked");
+});
+
+test("rail #147: other devices list is fetched at most once a minute", () => {
+  assert.equal(R.otherStale(0, 1000), true, "never fetched");
+  assert.equal(R.otherStale(1000, 1000 + 59999), false);
+  assert.equal(R.otherStale(1000, 1000 + 60000), true);
+  assert.equal(R.otherStale(1000, 1500, 400), true, "custom ttl");
+});
+
+test("rail #147: label for a History item", () => {
+  assert.equal(R.otherLabel({ date: "2026-12-12", time: "18:40" }), "2026-12-12 18:40");
+  assert.equal(R.otherLabel({ date: "2026-12-12" }), "2026-12-12");
+  assert.equal(R.otherLabel(null), "");
+});

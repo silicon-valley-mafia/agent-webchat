@@ -58,7 +58,7 @@ window.AGENT_WEBCHAT_CONFIG = {
   thinkingLog: true,          // web/thinking.js - also write each reply's reasoning to the chat's log folder (thinking/)
   pinContext: true,           // web/pin.js - 📌 pinned text added to your next / every message, per agent (TODO #38)
   resendPrompt: true,         // web/copyprompt.js - Resend under your prompts + \u21bb Regenerate under the newest reply (#28)
-  otherDevices: true,         // web/sessions.js - History: tick-box "also show my recent chats from other devices" (off until ticked, #33 step 3)
+  otherDevices: true,         // web/sessions.js History tick-box + web/rail.js "Other devices" sidebar section (#33 step 3, #147); off until ticked; false = hide both
   copyPrompt: true,           // web/copyprompt.js - Copy / Reuse under the messages you send (TODO #50)
   starterPrompts: true,       // web/starters.js - prompt chips on an empty chat, for agents with "starters" (TODO #45)
   handoffButton: true,        // web/starters.js - 📝 Hand-off button: asks the agent to write its hand-off file (TODO #47)

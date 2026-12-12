@@ -35,3 +35,8 @@ html[data-rail="open"] body { padding-left: 264px; box-sizing: border-box; }
 /* TODO #36: exact time on hover */
 .webchat__activity-status[data-aw-time] { cursor: help; }
 #awtime { position: fixed; z-index: 40; background: #111827; color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 6px; pointer-events: none; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+/* TODO-6 #147: other devices' chats (tick-box in the footer, off by default) */
+.railother { display: block; margin-top: 6px; cursor: pointer; }
+.railrow.other .railtitle { font-style: italic; }
+.railrow[aria-busy="true"] { opacity: .6; }
+.railnote { margin: 4px 8px; font-size: 12px; }

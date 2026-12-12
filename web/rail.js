@@ -5,6 +5,9 @@
  * - "Open in this tab": live conversations (up to liveSessions, default 4; the oldest idle one is closed when a
  *   new one would go over - it stays under Recent). Working spinner / unread count per conversation, ✕ to close.
  * - "Recent": conversations remembered on this browser (TODO #33 step 1); click = continue (one /resume).
+ * - "Other devices" (TODO-6 #147): your newest chats from other devices/browsers, read from the logs (one /history call,
+ *   refreshed at most once a minute). Only when the tick-box at the bottom is on - OFF by default (owner 2026-12-12);
+ *   same setting as History's "Also show my recent chats from other devices". cfg.otherDevices: false hides both.
  * - "+ New chat" with an agent picker (TODO #20). Title = your first message in that conversation.
  * - Keys: Alt+Up / Alt+Down switch between open conversations; Alt+N new chat. ☰ toggles the sidebar.
  * app.js hooks: AgentRail.park(s, nextConversationId) when it would end a session; __agentWebchat.swap/stop/resume/cur.
@@ -13,7 +16,8 @@
   "use strict";
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
   var MAX_LIVE = Math.max(1, Math.min(Number(cfg.liveSessions) || 4, 8));
-  var K = { open: "agentRailOpen", meta: "agentRailMeta", conv: "agentConvAgent", sel: "agentSelected", code: "agentAccessCode", recent: "agentRecentSessions" };
+  var K = { open: "agentRailOpen", meta: "agentRailMeta", conv: "agentConvAgent", sel: "agentSelected", code: "agentAccessCode", recent: "agentRecentSessions", other: "agentOtherDevices" };
+  var OTHER_TTL = 60000;
   var META_MAX = 200;
 
   /* ---------- pure helpers (tested in worker/test/rail.test.js) ---------- */
@@ -61,7 +65,14 @@
   }
   /** #187: open at start? Phones (narrow) always start closed - a saved "open" from a wide window no longer wins. */
   function startOpen(saved, isNarrow) { return isNarrow ? false : saved === null || saved === undefined ? true : saved === "1"; }
-  var api = { snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen, MAX_LIVE: MAX_LIVE };
+  /** #147: show other devices' chats? Only when ticked (saved "1") and not switched off in config.js. Default off. */
+  function otherOn(saved, flag) { return flag !== false && saved === "1"; }
+  /** #147: fetch the list again? Never fetched, or older than ttl ms. */
+  function otherStale(at, now, ttl) { return !at || (now || Date.now()) - at >= (ttl || OTHER_TTL); }
+  /** #147: "2026-12-12 18:40" style label for a History item. */
+  function otherLabel(it) { return ((it && it.date) || "") + (it && it.time ? " " + it.time : ""); }
+  var api = { snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen,
+    otherOn: otherOn, otherStale: otherStale, otherLabel: otherLabel, MAX_LIVE: MAX_LIVE };
   root.AgentRail = api;
 
   var doc = root.document;
@@ -69,6 +80,7 @@
 
   var parked = [];
   var els = {};
+  var other = { items: [], at: 0, loading: false, err: "" }; // #147
   function App() { return root.__agentWebchat || null; }
   function cur() { var a = App(); return a && a.cur ? a.cur() : null; }
   function ls(k, v) {
@@ -200,6 +212,54 @@
     } catch (e) {}
   }
 
+  /* ---------- #147 other devices ---------- */
+  function otherIsOn() { return otherOn(ls(K.other), cfg.otherDevices); }
+  function post(path, code, body) {
+    var base = String(cfg.tokenEndpoint || "").replace(/\/token\/?$/, "");
+    return fetch(base + path, { method: "POST", headers: { "X-Access-Code": code, "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ("HTTP " + r.status));
+          return j;
+        });
+      });
+  }
+  function fetchOther(force) {
+    if (!otherIsOn() || other.loading || typeof fetch !== "function") return;
+    if (!force && !otherStale(other.at, Date.now(), OTHER_TTL)) return;
+    var code = ls(K.code);
+    if (!code || !cfg.tokenEndpoint) return;
+    other.loading = true;
+    post("/history", code, { mine: true }).then(function (j) {
+      other.items = j && j.paged === true && Array.isArray(j.items) ? j.items : [];
+      other.err = j && j.paged === true ? "" : "not available (the Worker's paged History is off)";
+    }, function (e) { other.err = (e && e.message) || "error"; }).then(function () {
+      other.loading = false;
+      other.at = Date.now();
+      schedulePaint();
+    });
+  }
+  function continueOther(it, b) {
+    var a = App(), code = ls(K.code), S = root.AgentSessions;
+    if (!a || !a.resume || !code || !S) return;
+    if (b) b.setAttribute("aria-busy", "true");
+    var aid = otherAgentId(it);
+    post("/transcript", code, { path: it.path }).then(function (t) {
+      var x = S.idsOf((t && t.markdown) || "");
+      if (!x.conversationId) throw new Error("no conversation id in the log");
+      if (aid) { var m = jget(K.conv, {}); m[x.conversationId] = aid; ls(K.conv, JSON.stringify(m)); }
+      return a.resume(code, x.conversationId, x.userId || undefined);
+    }).then(function () { other.at = 0; afterSwitch(); }, function (e) {
+      if (b) b.removeAttribute("aria-busy");
+      var n = doc.getElementById("noticetext");
+      if (n) { n.textContent = "Couldn't reopen that chat here (" + ((e && e.message) || "error") + "). History \u2192 Continue starts a new chat with its text instead."; n.parentNode.hidden = false; }
+    });
+  }
+  function otherAgentId(it) {
+    var A = root.AgentAgents, st = A && A.state ? A.state() : null, S = root.AgentSessions;
+    return st && S && S.agentIdOf ? S.agentIdOf(st.nums, it.agent) : "";
+  }
+
   /* ---------- UI ---------- */
   function el(tag, cls, text) { var e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function narrow() { return !!(root.matchMedia && root.matchMedia("(max-width: 900px)").matches); }
@@ -239,6 +299,22 @@
     els.list = el("div", "raillist");
     els.aside.appendChild(els.list);
     var foot = el("div", "railfoot muted", "Open chats stay connected while you look at another one (max " + MAX_LIVE + "). Alt+↑/↓ to switch.");
+    if (cfg.otherDevices !== false) {
+      var lab = el("label", "railother");
+      lab.title = "Off: only chats this browser remembers. On: also your newest chats from your other devices (read from the logs). Same setting as in History.";
+      els.other = el("input");
+      els.other.type = "checkbox";
+      els.other.checked = otherIsOn();
+      els.other.addEventListener("change", function () {
+        ls(K.other, els.other.checked ? "1" : "0");
+        other.at = 0;
+        fetchOther(true);
+        schedulePaint();
+      });
+      lab.appendChild(els.other);
+      lab.appendChild(doc.createTextNode(" Show chats from my other devices"));
+      foot.appendChild(lab);
+    }
     els.aside.appendChild(foot);
     doc.body.insertBefore(els.aside, doc.body.firstChild);
 
@@ -306,7 +382,17 @@
     sec.live.forEach(function (x) { els.list.appendChild(row(x.s.conversationId, m, { live: x.s, current: x.s === c, working: x.working, unread: x.s.__rail ? x.s.__rail.unread : 0, at: x.lastAt })); });
     if (sec.recent.length) els.list.appendChild(el("div", "railsec", "Recent"));
     sec.recent.forEach(function (r) { els.list.appendChild(row(r.conversationId, m, { recent: r, at: (m[r.conversationId] && m[r.conversationId].at) || r.at })); });
-    if (!sec.live.length && !sec.recent.length) els.list.appendChild(el("p", "muted", "No conversations yet."));
+    var on = otherIsOn(), oth = [];
+    if (els.other && els.other.checked !== on) els.other.checked = on; // History's tick-box is the same setting
+    if (on && root.AgentSessions && root.AgentSessions.pickOther) {
+      fetchOther(false);
+      var ids = sec.live.map(function (x) { return x.conversationId; }).concat(sec.recent.map(function (r) { return r.conversationId; }));
+      oth = root.AgentSessions.pickOther(other.items, ids, cfg.otherDevicesMax || 8);
+      els.list.appendChild(el("div", "railsec", "Other devices"));
+      oth.forEach(function (it) { els.list.appendChild(otherRow(it)); });
+      if (!oth.length) els.list.appendChild(el("p", "muted railnote", other.loading || !other.at ? "Loading\u2026" : other.err ? "Could not load: " + other.err : "No other recent chats of yours."));
+    }
+    if (!sec.live.length && !sec.recent.length && !on) els.list.appendChild(el("p", "muted", "No conversations yet."));
   }
   function row(id, m, o) {
     var ag = agentOf(id);
@@ -334,6 +420,26 @@
       x.addEventListener("click", function (e) { e.stopPropagation(); closeLive(o.live); });
       b.appendChild(x);
     }
+    return b;
+  }
+
+  function otherRow(it) {
+    var aid = otherAgentId(it), ag = null;
+    agents().forEach(function (a) { if (a.id === aid) ag = a; });
+    var b = el("div", "railrow other");
+    b.setAttribute("role", "button");
+    b.tabIndex = 0;
+    var badge = el("span", "railbadge", initials(ag));
+    if (ag && ag.name) badge.title = ag.name;
+    b.appendChild(badge);
+    var mid = el("span", "railmid");
+    mid.appendChild(el("span", "railtitle", "Chat from " + otherLabel(it)));
+    mid.appendChild(el("span", "railsub", (ag && ag.name ? ag.name + " \u00b7 " : "") + (it.messages || 0) + " msg \u00b7 other device"));
+    b.appendChild(mid);
+    b.title = "Continue here (reconnects) \u00b7 " + it.path;
+    var go = function () { if (b.getAttribute("aria-busy") !== "true") continueOther(it, b); };
+    b.addEventListener("click", go);
+    b.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     return b;
   }
 

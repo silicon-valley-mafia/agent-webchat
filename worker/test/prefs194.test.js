@@ -169,6 +169,8 @@ function page(opts = {}) {
       sent.push({ url, code: init.headers["X-Access-Code"], body: b });
       if (opts.fail) throw new Error("offline");
       if (opts.old) return { ok: false, status: 404, json: async () => ({ error: "not_found" }) };
+      if (b.op === "set" && opts.refuse && opts.refuse(b.patch)) return { ok: false, status: 400, json: async () => ({ error: "bad_value" }) };
+      if (b.op === "set" && Object.keys(b.patch.titles || {}).length > 50) return { ok: false, status: 400, json: async () => ({ error: "too_many", max: 50 }) };
       if (b.op === "set") {
         const t = { ...(server.titles || {}) };
         for (const k in b.patch.titles || {}) { delete t[k]; if (b.patch.titles[k]) t[k] = b.patch.titles[k]; }
@@ -297,4 +299,32 @@ test("#196 rail.js titleOf: given name > first message > fallback", async () => 
   assert.ok(s2.includes("window.AgentPrefs.set({ otherDevices: cb.checked })"), "History tick-box is synced");
   const html = fs.readFileSync(new URL("../../web/index.html", import.meta.url), "utf8");
   assert.ok(html.indexOf('src="prefs.js"') > 0 && html.indexOf('src="prefs.js"') < html.indexOf('src="rail.js"'), "prefs.js loads before rail.js");
+});
+
+test("bug hunt 2026-12-13 web/prefs.js: 120 queued renames go out in chunks of 50, nothing stuck", async () => {
+  const pg = page({ local: { agentAccessCode: "c" } });
+  await pg.runTimers();
+  const t = {};
+  for (let i = 0; i < 120; i++) t["conv-" + i] = "Chat " + i;
+  pg.P.set({ titles: t });
+  for (let i = 0; i < 6; i++) await pg.runTimers();
+  const sets = pg.sent.filter((s) => s.body.op === "set");
+  assert.ok(sets.length >= 3, "3 requests, got " + sets.length);
+  for (const s of sets) assert.ok(Object.keys(s.body.patch.titles || {}).length <= 50);
+  assert.equal(Object.keys(pg.server().titles).length, 120, "all saved");
+  assert.equal(pg.P.state().pending, null);
+});
+
+test("bug hunt 2026-12-13 web/prefs.js: a change the Worker refuses (400) is dropped, later changes still sync", async () => {
+  const pg = page({ local: { agentAccessCode: "c" }, refuse: (p) => p.titles && "conv-bad" in p.titles });
+  await pg.runTimers();
+  pg.P.rename("conv-bad", "x");
+  await pg.runTimers();
+  assert.equal(pg.P.state().pending, null, "not retried forever");
+  pg.P.rename("conv-ok1", "Fine");
+  await pg.runTimers();
+  assert.equal(pg.server().titles["conv-ok1"], "Fine", "sync keeps working");
+  const P = pg.P;
+  assert.deepEqual(JSON.parse(JSON.stringify(P.rest({ titles: { a: "1", b: "2" }, otherDevices: true }, { titles: { a: "1" }, otherDevices: true }))), { titles: { b: "2" } });
+  assert.equal(Object.keys(P.chunk({ titles: Object.fromEntries([...Array(70)].map((_, i) => ["k" + i, "v"])) }).titles).length, 50);
 });

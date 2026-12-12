@@ -24,6 +24,8 @@
  *   "agents": {                                         #53: non-secret agent settings, merged over the AGENTS secret
  *     "spark": { "name": "SPARK", "initials": "SP", "num": 2, "routes": ["coach"], "secretName": "DL_SPARK" }
  *   },                                                  secretName = a Worker secret, or a key of the AGENT_SECRETS secret
+ *   "idleExpireHours": 24,                              TODO-6 #195: end chats idle longer than this (0 = never); also
+ *                                                       per agent (agents.<id>) and per person (people.<slug>), src/idle.js
  *   "repos": { "logs": "owner/repo", "artifacts": "owner/repo" }   #52: where NEW logs / uploads are written
  *            "artifacts": ["owner/a-1", "owner/a-2"], "artifactsMaxMB": 4500, "artifactsWarnMB": 4000   #70: a pool
  *            + "oldLogs": ["owner/old-logs"]                  #52 part 2: older logs repos, only read (History etc.)
@@ -39,6 +41,8 @@
  * GitHub unreachable / bad JSON: the last good copy is used; with none, loadConfig() answers {error} and main.js
  * refuses non-admin codes (503 config_unavailable) instead of falling back to wider secret rules (fail closed).
  */
+
+import { normHours } from "./idle.js";
 
 export const HEADER_MAX = 4000;
 const RETRY_MS = 15000;
@@ -97,6 +101,8 @@ function normAgents(raw) {
     if (typeof v.identityHeader === "boolean") a.identityHeader = v.identityHeader; // TODO #62 (per agent, default off)
     if (typeof v.color === "string" && COLOR_RE.test(v.color.trim())) a.color = v.color.trim().toLowerCase(); // TODO #56c
     if (typeof v.secretName === "string" && SECRET_NAME_RE.test(v.secretName)) a.secretName = v.secretName;
+    const ih = normHours(v.idleExpireHours); // TODO-6 #195: idle limit for chats with this agent (hours, 0 = never)
+    if (ih !== undefined) a.idleExpireHours = ih;
     out[id] = a;
   }
   return out;
@@ -174,10 +180,14 @@ export function normalizeConfig(raw) {
     // own request limit per minute (1-1000), on top of the per-IP limits. Admin codes ignore both.
     if (typeof v.expires === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.expires.trim()) && Number.isFinite(Date.parse(v.expires.trim() + "T00:00:00Z"))) e.expires = v.expires.trim();
     if (Number.isInteger(v.ratePerMin) && v.ratePerMin >= 1 && v.ratePerMin <= 1000) e.ratePerMin = v.ratePerMin;
+    const ih = normHours(v.idleExpireHours); // TODO-6 #195: this person's idle limit (hours, 0 = never) - wins over all
+    if (ih !== undefined) e.idleExpireHours = ih;
     out.people[slug] = e;
   }
   const agents = normAgents(raw && raw.agents);
   if (Object.keys(agents).length) out.agents = agents;
+  const gh = normHours(raw && raw.idleExpireHours); // TODO-6 #195: global idle limit
+  if (gh !== undefined) out.idleExpireHours = gh;
   const repos = normRepos(raw && raw.repos);
   if (Object.keys(repos).length) out.repos = repos;
   return out;

@@ -138,7 +138,7 @@
 
   /** app.js: called instead of ending `s` when another conversation is about to be shown. */
   api.park = function (s, nextConversationId) {
-    if (!s || !s.mount || !s.conversationId || !els.parked) return false;
+    if (!s || !s.mount || !s.conversationId || !els.parked || s.__idleEnded) return false; // #195: ended = stop it
     // the conversation being opened may already be parked (e.g. History -> Continue): drop that copy
     parked = parked.filter(function (p) {
       if (nextConversationId && p.conversationId === nextConversationId) { closeLive(p, true); return false; }
@@ -412,7 +412,7 @@
     b.appendChild(badge);
     var mid = el("span", "railmid");
     mid.appendChild(el("span", "railtitle", titleOf(named(id), m[id] && m[id].title, o.current ? "Current chat" : "Chat " + id.slice(0, 6) + "…")));
-    mid.appendChild(el("span", "railsub", (ag && ag.name ? ag.name + " · " : "") + ago(o.at)));
+    mid.appendChild(el("span", "railsub", (ag && ag.name ? ag.name + " · " : "") + ago(o.at) + (m[id] && m[id].ended ? " · ended" : "")));
     b.appendChild(mid);
     if (o.working) b.appendChild(el("span", "railwork", "…")).title = "Agent is working";
     if (o.unread) b.appendChild(el("span", "railunread", String(o.unread))).title = o.unread + " new repl" + (o.unread === 1 ? "y" : "ies");
@@ -494,6 +494,11 @@
     });
     b.appendChild(r);
   }
+
+  /* ---------- #195 idle expiry hooks (web/idle.js) ---------- */
+  api.live = function () { return liveList(); };
+  api.markEnded = function (id) { setMeta(id, { ended: true }); schedulePaint(); };
+  api.closeEnded = function (s) { closeLive(s); };
 
   api.state = function () {
     return { max: MAX_LIVE, current: (cur() || {}).conversationId || null, parked: parked.map(function (s) { return { conversationId: s.conversationId, working: !!s.pendingSince, unread: s.__rail ? s.__rail.unread : 0 }; }) };

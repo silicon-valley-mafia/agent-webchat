@@ -352,7 +352,7 @@ export function messageFile(a, index, offsetMin, person, infos, routeNote) {
  * Reads the conversation's activities page by page (watermark), at most DL_MAX_PAGES requests.
  * `meta` (optional) receives {pages, complete}: complete = false when the page limit was hit before the end.
  */
-async function fetchActivities(env, conversationId, meta) {
+export async function fetchActivities(env, conversationId, meta) {
   const base = dlDomain(env) + "/v3/directline/conversations/" + encodeURIComponent(conversationId) + "/activities";
   const seen = new Set();
   const all = [];

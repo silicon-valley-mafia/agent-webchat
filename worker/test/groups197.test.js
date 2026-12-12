@@ -61,3 +61,17 @@ test("#197 rail.js byGroup: plain rows, groups in the given order, empty groups 
   assert.ok(src.includes("P().toggleGroup(n)"), "headers open/close the group (synced)");
   assert.ok(src.includes("groupButton(b, mid, id);") && src.includes("if (oid) groupButton(b, mid, oid);"), "📁 on recent/open and other-device rows");
 });
+
+test("#197 bug hunt 2026-12-13: groups named like Object built-ins work (no crash of the Chats list)", () => {
+  const R = globalThis.AgentRail, P = globalThis.AgentPrefs;
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+    const out = R.byGroup([{ id: 1 }, { id: 2 }, { id: 3 }], (r) => (r.id === 2 ? "" : name), [name]);
+    assert.deepEqual(J(out.groups.map((g) => [g.name, g.rows.length])), [[name, 2]], name);
+    assert.equal(out.plain.length, 1, name);
+    const noOrder = R.byGroup([{ id: 1 }], () => name, []); // "Other devices" rows are grouped with no order list
+    assert.deepEqual(J(noOrder.groups.map((g) => [g.name, g.rows.length])), [[name, 1]], name + " without an order list");
+    assert.deepEqual(P.groupNames({ groups: { "conv-1": name, "conv-2": "Work", "conv-3": name } }), name.toLowerCase() < "work" ? [name, "Work"] : ["Work", name], name);
+  }
+  const rail = fs.readFileSync(new URL("../../web/rail.js", import.meta.url), "utf8");
+  assert.match(rail, /var groups = Object\.create\(null\);/, "the paint map keyed by group names has no prototype either");
+});

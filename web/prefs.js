@@ -72,7 +72,7 @@
   function isEmpty(p) { return !p || (typeof p.otherDevices !== "boolean" && !Object.keys(p.titles || {}).length && !Object.keys(p.groups || {}).length && !Array.isArray(p.collapsed)); }
   /** #197: the different group names in use, sorted (case-insensitive). */
   function groupNames(prefs) {
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = []; // bug hunt 2026-12-13: a group named "constructor" was never listed
     for (var k in (prefs && prefs.groups) || {}) { var g = prefs.groups[k]; if (g && !seen[g]) { seen[g] = 1; out.push(g); } }
     return out.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0; });
   }

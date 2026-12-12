@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "../../web/rail.js";
 import "../../web/timestamps.js";
+import "./prefs194.test.js"; // TODO-6 #194 / #196 (Worker /prefs + web/prefs.js)
 
 const R = globalThis.AgentRail;
 const T = globalThis.AgentTime;

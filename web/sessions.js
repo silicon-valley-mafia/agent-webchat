@@ -210,6 +210,7 @@
       }
       cb.addEventListener("change", function () {
         try { localStorage.setItem(K_OTHER, cb.checked ? "1" : "0"); } catch (e) {}
+        if (window.AgentPrefs && window.AgentPrefs.set) window.AgentPrefs.set({ otherDevices: cb.checked }); // #194
         load();
       });
       load();

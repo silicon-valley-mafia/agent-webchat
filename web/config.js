@@ -59,6 +59,8 @@ window.AGENT_WEBCHAT_CONFIG = {
   pinContext: true,           // web/pin.js - 📌 pinned text added to your next / every message, per agent (TODO #38)
   resendPrompt: true,         // web/copyprompt.js - Resend under your prompts + \u21bb Regenerate under the newest reply (#28)
   otherDevices: true,         // web/sessions.js History tick-box + web/rail.js "Other devices" sidebar section (#33 step 3, #147); off until ticked; false = hide both
+  syncPrefs: true,           // web/prefs.js (#194): the other-devices tick-box + chat names follow the access code to every device (kept by the Worker, POST /prefs); false = per browser as before
+  renameChats: true,         // web/rail.js (#196): ✎ Rename next to each chat in the ☰ Chats list; false = hide it
   copyPrompt: true,           // web/copyprompt.js - Copy / Reuse under the messages you send (TODO #50)
   starterPrompts: true,       // web/starters.js - prompt chips on an empty chat, for agents with "starters" (TODO #45)
   handoffButton: true,        // web/starters.js - 📝 Hand-off button: asks the agent to write its hand-off file (TODO #47)

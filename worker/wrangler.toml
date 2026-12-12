@@ -25,6 +25,9 @@ CONFIG_BRANCH = "main"
 # History in pages of a few days (TODO #29, src/historypage.js). "off" = the old single recursive read of the logs repo.
 HISTORY_PAGED = "on"
 HISTORY_DAYS = "7"
+# TODO-6 #195: chats idle longer than this many hours end (0 = never). The config repo (idleExpireHours: global,
+# per agent, per person) wins over this; the owner code never expires unless its own entry sets hours. src/idle.js
+IDLE_EXPIRE_HOURS = "24"
 
 # Secrets - NEVER put them in this file. Set them with:
 #   npx wrangler secret put DIRECTLINE_SECRET

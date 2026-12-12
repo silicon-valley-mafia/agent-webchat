@@ -145,3 +145,22 @@ test("bug hunt 2026-12-13: a chat with more pages than are read is not judged id
   r = await call("/token", "ravi-code", {}, { ...base, IDLE_EXPIRE_HOURS: "0" });
   assert.equal(r.j.idleExpireMin, 0);
 });
+
+// Bug hunt 2026-12-13: the server and this device can disagree on the time. lastAt / parkedAt are device time,
+// message timestamps server time; mixing them ended chats in use (device ahead) and hid unread replies.
+test("#195 clock skew: activity uses the device clock, unread compares server times", async () => {
+  await import("../../web/rail.js");
+  await import("../../web/idle.js");
+  const R = globalThis.AgentRail, I = globalThis.AgentIdle;
+  const H = 3600000, dev = 1800000000000, server = dev - 48 * H; // device clock 2 days ahead
+  const r = { lastAt: dev, unread: 0 };
+  R.noteMessage(r, server + 23 * H, dev + 23 * H); // a reply 23 h after opening
+  assert.equal(r.lastAt, dev + 23 * H, "the reply counts as activity");
+  assert.equal(I.shouldEnd({ idleMin: 1440, lastAt: r.lastAt }, dev + 25 * H), false, "not ended 25 h after opening");
+  r.parkedAt = dev + 23 * H; r.parkedServerT = r.serverT;
+  assert.equal(R.countsUnread(r, server + 24 * H), true, "a reply after parking is unread even with the device ahead");
+  assert.equal(R.countsUnread(r, server + 22 * H), false, "an older message is not");
+  assert.equal(R.countsUnread({ lastAt: dev, parkedAt: dev }, dev + 1), true, "no message seen yet: device time, as before");
+  R.noteMessage(r, server, dev); // a replayed old message never moves lastAt back
+  assert.equal(r.lastAt, dev + 23 * H);
+});

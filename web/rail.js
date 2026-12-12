@@ -64,6 +64,15 @@
     keys.slice(0, keys.length - max).forEach(function (k) { delete m[k]; });
     return m;
   }
+  /** Bug hunt 2026-12-13: a message arrived (t = its SERVER timestamp, now = this device's clock). lastAt (idle #195,
+   *  list order, "5m") follows the device clock; serverT follows the server's, for the unread line. */
+  function noteMessage(r, t, now) {
+    r.lastAt = Math.max(r.lastAt || 0, now);
+    if (t > (r.serverT || 0)) r.serverT = t;
+    return r;
+  }
+  /** Does a reply with server time t count as unread in a parked chat? Server vs server; before any message: device. */
+  function countsUnread(r, t) { return t > (r.parkedServerT || r.parkedAt || 0); }
   /** #187: open at start? Phones (narrow) always start closed - a saved "open" from a wide window no longer wins. */
   function startOpen(saved, isNarrow) { return isNarrow ? false : saved === null || saved === undefined ? true : saved === "1"; }
   /** #147: show other devices' chats? Only when ticked (saved "1") and not switched off in config.js. Default off. */
@@ -91,7 +100,7 @@
   function titleOf(named, auto, fallback) { return named || auto || fallback; }
   /** #147: "2026-12-12 18:40" style label for a History item. */
   function otherLabel(it) { return ((it && it.date) || "") + (it && it.time ? " " + it.time : ""); }
-  var api = { snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen,
+  var api = { noteMessage: noteMessage, countsUnread: countsUnread, snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen,
     otherOn: otherOn, otherStale: otherStale, otherLabel: otherLabel, titleOf: titleOf, byGroup: byGroup, MAX_LIVE: MAX_LIVE };
   root.AgentRail = api;
 
@@ -140,14 +149,17 @@
         var r = s.__rail;
         var mineMsg = a.from && (a.from.id === s.userId || a.from.role === "user");
         var t = Date.parse(a.timestamp || "") || Date.now();
-        if (t > r.lastAt) r.lastAt = t;
+        // Bug hunt 2026-12-13: t is the SERVER's clock, lastAt / parkedAt the device's. With the device clock ahead,
+        // new messages never moved lastAt, so #195 ended a chat in use 24 h after it was opened, and a parked chat
+        // never showed unread replies. See noteMessage / countsUnread.
+        noteMessage(r, t, Date.now());
         if (s.conversationId) {
           var m = meta()[s.conversationId] || {};
           var patch = { at: Math.max(m.at || 0, t) };
           if (mineMsg && !m.title && a.text) patch.title = snippet(a.text);
           setMeta(s.conversationId, patch);
         }
-        if (!mineMsg && s !== cur() && t > (s.__rail.parkedAt || 0)) r.unread++;
+        if (!mineMsg && s !== cur() && countsUnread(r, t)) r.unread++;
         schedulePaint();
       }
     });
@@ -164,6 +176,7 @@
     });
     watch(s);
     s.__rail.parkedAt = Date.now();
+    s.__rail.parkedServerT = s.__rail.serverT || 0; // unread = server time after this (0: no message yet -> parkedAt)
     els.parked.appendChild(s.mount);
     parked.push(s);
     evictions(parked.map(info), MAX_LIVE).forEach(function (x) { closeLive(x.s); });

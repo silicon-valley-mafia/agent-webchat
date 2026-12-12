@@ -145,6 +145,7 @@
     return s;
   }
 
+  var MAX_NEST = 50; // nested quote / list levels rendered as such; deeper = plain text (GitHub stops far earlier in practice)
   var RE = {
     fence: /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/,
     heading: /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/,
@@ -224,7 +225,7 @@
       while (b.length && blank(b[b.length - 1])) b.pop();
       html += "<li" + (check ? ' class="task-list-item"' : "") + ">" +
         (check ? '<input type="checkbox" disabled' + (check === "x" ? " checked" : "") + "> " : "") +
-        blocks(b, { tight: !loose, history: opts.history }) + "</li>";
+        blocks(b, { tight: !loose, history: opts.history, depth: (opts.depth || 0) + 1 }) + "</li>";
     });
     out.push(html + "</" + tag + ">");
     return i;
@@ -234,6 +235,9 @@
   /** Block Markdown -> HTML (lines already split). opts.tight: paragraphs without <p> (tight list items). */
   function blocks(lines, opts) {
     opts = opts || {};
+    // Bug hunt 2026-12-13: every nested quote / list level is one more call; ">>>>…" a few thousand deep threw
+    // "Maximum call stack size exceeded" and the bubble / History did not render. Deeper than MAX_NEST: plain text.
+    if ((opts.depth || 0) >= MAX_NEST) return "<p>" + inline(lines.join("\n")) + "</p>";
     var out = [], i = 0, n = lines.length, m;
     while (i < n) {
       var l = lines[i];
@@ -280,9 +284,9 @@
         if (al && q.length > 1) {
           var kind = al[1].toLowerCase();
           out.push('<div class="markdown-alert markdown-alert-' + kind + '"><p class="markdown-alert-title">' + ALERTS[kind] + "</p>" +
-            blocks(q.slice(1), { history: opts.history }) + "</div>");
+            blocks(q.slice(1), { history: opts.history, depth: (opts.depth || 0) + 1 }) + "</div>");
         } else {
-          out.push("<blockquote>" + blocks(q, { history: opts.history }) + "</blockquote>");
+          out.push("<blockquote>" + blocks(q, { history: opts.history, depth: (opts.depth || 0) + 1 }) + "</blockquote>");
         }
         continue;
       }

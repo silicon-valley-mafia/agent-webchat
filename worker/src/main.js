@@ -29,13 +29,15 @@
  * 💾 Save (TODO #57, src/save.js): POST /save {conversationId} commits the ⬇ Download Markdown into the chat's own
  *   log folder (<session folder>/<Download file name>); every later click overwrites it with the whole conversation.
  */
-import worker, { identify, rateLimited, json, people, slugify, oldLogRepos, createOnly, localParts, CONV_RE } from "./index.js";
+import worker, { identify, rateLimited, json, people, slugify, oldLogRepos, createOnly, localParts, CONV_RE, fetchActivities } from "./index.js";
 import { fileRequest } from "./repofile.js";
 import { loadConfig, configEntry, personHeader, SECRET_NAME_RE } from "./config.js";
 import { saveEnabled, saveExport } from "./save.js";
 import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
 import { handlePrefs } from "./prefs.js"; // TODO-6 #194 / #196
+import { idleFor, lastActivityMs, idleExpired } from "./idle.js"; // TODO-6 #195
+import { handleAdmin, adminWindow, adminWho } from "./adminpage.js"; // TODO-6 #198
 import { handleThinking } from "./thinking.js"; // TODO #3 (reasoning text -> the chat's log folder)
 import { poolOn, poolStatus, logsStatus, pickLogsRepo } from "./pool.js"; // TODO #70 (artifacts repo pool), TODO-6 #149 (logs fill)
 import { partBytes } from "./artifacts.js"; // TODO #7 (per-person upload rules)
@@ -290,7 +292,7 @@ function withAgentHeader(res) {
 }
 
 /** Paths handled here, not by index.js (they need their own CORS preflight). */
-export const OWN_ROUTES = new Set(["/agents", "/file", "/save", "/verify", "/feedback", "/thinking", "/people", "/prefs"]);
+export const OWN_ROUTES = new Set(["/agents", "/file", "/save", "/verify", "/feedback", "/thinking", "/people", "/prefs", "/admin"]);
 
 function preflight(request, env) {
   const origin = originOf(request, env);
@@ -583,6 +585,8 @@ const app = {
     if (url.pathname === "/thinking") return handleThinking(request, env, ctx, registry); // TODO #3 (one file per reply)
     if (url.pathname === "/people") return handlePeople(request, env, originOf(request, env), registry); // TODO-6 #191 (owner only)
     if (url.pathname === "/prefs") return handlePrefs(request, env, originOf(request, env)); // TODO-6 #194/#196 (settings follow the code)
+    if (url.pathname === "/admin") // TODO-6 #198 (only while ADMIN_UNTIL is in the future)
+      return handleAdmin(request, env, originOf(request, env), registry, async (p) => configEntry(env.__awConfig || (await loadConfig(env)), p));
     if (url.pathname === "/health") {
       const res = await worker.fetch(request, env0, ctx);
       const j = await res.json().catch(() => ({}));
@@ -590,6 +594,8 @@ const app = {
       // TODO #52 / #53: is the config repo in use, and is it readable? (no names, no contents)
       j.config = !cfg0 || cfg0.off ? "off" : cfg0.error ? "error" : cfg0.stale ? "stale" : "on";
       j.errorLog = errorLogOn(env) ? "on" : "off"; // error log (2026-12-09)
+      const aw = adminWindow(env); // TODO-6 #198: is the admin page on (admin-page.yml tidies up when it ran out)?
+      j.adminPage = { on: aw.on, until: aw.until, who: adminWho(env) };
       j.apps = appStatus(env); // TODO-6 #148: {logs, ops}: off / on / error (error = falling back to the PAT)
       // TODO-6 #148 part 2: ?quota=1 -> remaining GitHub requests per token in use (app / pat), cached 60 s, no tokens
       if (url.searchParams.get("quota") === "1") j.quota = await quotaReport(env);
@@ -623,12 +629,29 @@ const app = {
       return json({ error: pick.error }, pick.status, origin);
     }
     const a = pick.agent;
-    const res = await worker.fetch(request, { ...env, DIRECTLINE_SECRET: a.secret, LOG_AGENT_NUM: String(a.num), LOG_AGENT_ID: a.id, LOG_AGENT_NAME: a.name }, ctx);
+    const aEnv = { ...env, DIRECTLINE_SECRET: a.secret, LOG_AGENT_NUM: String(a.num), LOG_AGENT_ID: a.id, LOG_AGENT_NAME: a.name };
+    // TODO-6 #195: idle limit for this person + agent; a chat idle longer than that can't be continued
+    const isOwner = !!env.ACCESS_CODE && code === env.ACCESS_CODE;
+    const idleH = idleFor(env, cf.cfg, person, a.id, isOwner);
+    if (url.pathname === "/resume" && idleH > 0) {
+      const rb = await request.clone().json().catch(() => ({}));
+      if (rb && typeof rb.conversationId === "string" && CONV_RE.test(rb.conversationId)) {
+        let last = 0;
+        try {
+          last = lastActivityMs(await fetchActivities(aEnv, rb.conversationId, {}));
+        } catch (e) {
+          last = 0; // can't read it: allow (fail open)
+        }
+        if (idleExpired(last, idleH)) return json({ error: "conversation_idle_expired", idleHours: idleH, lastActivity: new Date(last).toISOString() }, 410, origin);
+      }
+    }
+    const res = await worker.fetch(request, aEnv, ctx);
     if ((url.pathname === "/token" || url.pathname === "/resume") && res.ok) {
       const j = await res.json().catch(() => null);
       if (!j) return res;
       j.agent = { id: a.id, name: a.name, initials: a.initials, ...(a.color ? { color: a.color } : {}) }; // + #56c colour
       j.role = personRole(env, code, person, cf.cfg); // TODO #7 (advisory, see personRole)
+      j.idleExpireMin = Math.round(idleH * 60); // TODO-6 #195: web/idle.js ends open chats idle this long (0 = never)
       const up = uploadRules(env, code, person, cf.cfg); // TODO #7: may this person save attachments to GitHub?
       j.uploads = { on: up.on, ...(up.maxMB ? { maxMB: up.maxMB } : {}) };
       const ce = configEntry(cf.cfg, person); // TODO #7: the page can say when the code runs out

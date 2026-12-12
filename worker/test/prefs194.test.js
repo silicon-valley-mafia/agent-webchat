@@ -69,8 +69,8 @@ test("#194 pure: path, title cleaning, prefs cleaning, patch rules, merge", () =
   assert.equal(cleanTitle("  my\n\tchat  "), "my chat");
   assert.equal(cleanTitle(5), "");
   assert.equal(cleanTitle("x".repeat(200)).length, PREFS_TITLE_MAX);
-  assert.deepEqual(cleanPrefs({ otherDevices: "yes", titles: { "conv-1": "A", "bad key!": "B", "conv-2": "  " }, junk: 1 }), { titles: { "conv-1": "A" } });
-  assert.deepEqual(cleanPrefs(null), { titles: {} });
+  assert.deepEqual(cleanPrefs({ otherDevices: "yes", titles: { "conv-1": "A", "bad key!": "B", "conv-2": "  " }, junk: 1 }), { titles: { "conv-1": "A" }, groups: {}, collapsed: [] });
+  assert.deepEqual(cleanPrefs(null), { titles: {}, groups: {}, collapsed: [] });
   const many = {};
   for (let i = 0; i < PREFS_TITLES_MAX + 5; i++) many["conv-" + i] = "t" + i;
   const kept = Object.keys(cleanPrefs({ titles: many }).titles);
@@ -83,7 +83,7 @@ test("#194 pure: path, title cleaning, prefs cleaning, patch rules, merge", () =
   assert.deepEqual(patchInput({ patch: { titles: { "conv-1": 3 } } }), { error: "bad_value", setting: "titles" });
   assert.deepEqual(patchInput({ patch: { otherDevices: true, titles: { "conv-1": " Name ", "conv-2": null } } }), { patch: { otherDevices: true, titles: { "conv-1": "Name", "conv-2": "" } } });
   const m = mergePrefs({ titles: { a1b2: "Old", keep: "K" } }, { otherDevices: false, titles: { a1b2: "", newc: "N" } });
-  assert.deepEqual(m, { otherDevices: false, titles: { keep: "K", newc: "N" } });
+  assert.deepEqual(m, { otherDevices: false, titles: { keep: "K", newc: "N" }, groups: {}, collapsed: [] });
   const moved = mergePrefs({ titles: { aaaa: "1", bbbb: "2" } }, { titles: { aaaa: "1b" } });
   assert.deepEqual(Object.keys(moved.titles), ["bbbb", "aaaa"], "a renamed chat moves to the end (kept longest)");
   assert.equal(prefsOn(base), true);
@@ -95,11 +95,11 @@ test("#194 POST /prefs: nothing saved yet = off by default; set then get from an
   setup();
   let r = await call("owner-code", { op: "get" });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.j.prefs, { titles: {} }, "no otherDevices value = off (owner decision #194 b)");
+  assert.deepEqual(r.j.prefs, { titles: {}, groups: {}, collapsed: [] }, "no otherDevices value = off (owner decision #194 b)");
   r = await call("owner-code", { op: "set", patch: { otherDevices: true, titles: { "conv-1": "UART review" } } });
   assert.equal(r.status, 200);
   assert.equal(r.j.saved, true);
-  assert.deepEqual(r.j.prefs, { otherDevices: true, titles: { "conv-1": "UART review" } });
+  assert.deepEqual(r.j.prefs, { otherDevices: true, titles: { "conv-1": "UART review" }, groups: {}, collapsed: [] });
   assert.equal(puts.length, 1);
   assert.equal(puts[0].path, "prefs/deepesh.json");
   assert.equal(puts[0].body.sha, undefined, "first save creates the file");
@@ -108,22 +108,22 @@ test("#194 POST /prefs: nothing saved yet = off by default; set then get from an
   assert.ok(!files["prefs/deepesh.json"].text.includes("owner-code"), "the access code is never stored");
   // "another device" = just another request with the same code
   r = await call("owner-code", { op: "get" });
-  assert.deepEqual(r.j.prefs, { otherDevices: true, titles: { "conv-1": "UART review" } });
+  assert.deepEqual(r.j.prefs, { otherDevices: true, titles: { "conv-1": "UART review" }, groups: {}, collapsed: [] });
   assert.ok(r.j.updatedAt);
   // a second save sends the sha (update, not create)
   r = await call("owner-code", { op: "set", patch: { titles: { "conv-1": null } } });
-  assert.deepEqual(r.j.prefs, { otherDevices: true, titles: {} });
+  assert.deepEqual(r.j.prefs, { otherDevices: true, titles: {}, groups: {}, collapsed: [] });
   assert.ok(puts[1].body.sha, "update sends the sha");
   // other people have their own file
   r = await call("ravi-code", { op: "get" });
-  assert.deepEqual(r.j.prefs, { titles: {} }, "readOnly code works and sees only its own settings");
+  assert.deepEqual(r.j.prefs, { titles: {}, groups: {}, collapsed: [] }, "readOnly code works and sees only its own settings");
 });
 
 test("#194 POST /prefs: a parallel save from another device is merged, not overwritten", async () => {
   setup({ conflicts: 1 });
   const r = await call("owner-code", { op: "set", patch: { titles: { "conv-9": "Mine" } } });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.j.prefs, { otherDevices: false, titles: { "other-conv": "From the phone", "conv-9": "Mine" } });
+  assert.deepEqual(r.j.prefs, { otherDevices: false, titles: { "other-conv": "From the phone", "conv-9": "Mine" }, groups: {}, collapsed: [] });
   assert.equal(puts.length, 2, "retried once after the 409");
   setup({ conflicts: 5 });
   const r2 = await call("owner-code", { op: "set", patch: { otherDevices: true } });
@@ -214,7 +214,7 @@ test("#194 web/prefs.js pure helpers", () => {
   assert.equal(P.adoptLocal({ otherDevices: false }, "1"), null);
   assert.equal(P.adoptLocal({ titles: {} }, null), null);
   const a = P.applyPatch({ otherDevices: false, titles: { c1: "A", c2: "B" } }, { otherDevices: true, titles: { c1: "", c3: " C " } });
-  assert.deepEqual(JSON.parse(JSON.stringify(a)), { otherDevices: true, titles: { c2: "B", c3: "C" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(a)), { otherDevices: true, titles: { c2: "B", c3: "C" }, groups: {}, collapsed: [] });
   const ap = P.addPatch({ titles: { c1: "x" } }, { otherDevices: false, titles: { c1: null } });
   assert.deepEqual(JSON.parse(JSON.stringify(ap)), { otherDevices: false, titles: { c1: "" } });
   assert.equal(P.isEmpty({ titles: {} }), true);

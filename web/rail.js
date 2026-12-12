@@ -70,12 +70,27 @@
   function otherOn(saved, flag) { return flag !== false && saved === "1"; }
   /** #147: fetch the list again? Never fetched, or older than ttl ms. */
   function otherStale(at, now, ttl) { return !at || (now || Date.now()) - at >= (ttl || OTHER_TTL); }
+  /** #197: rows -> {plain: rows without a group, groups: [{name, rows}]} in the given group order. */
+  function byGroup(rows, groupOf, order) {
+    var out = { plain: [], groups: [] }, at = {};
+    (order || []).forEach(function (n) { at[n] = { name: n, rows: [] }; });
+    rows.forEach(function (r) {
+      var g = groupOf(r);
+      if (!g) { out.plain.push(r); return; }
+      if (!at[g]) at[g] = { name: g, rows: [] };
+      at[g].rows.push(r);
+    });
+    var names = (order || []).slice();
+    Object.keys(at).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
+    names.forEach(function (n) { if (at[n].rows.length) out.groups.push(at[n]); });
+    return out;
+  }
   /** #196: the name shown for a chat: the name you gave it, else its first message, else the fallback. */
   function titleOf(named, auto, fallback) { return named || auto || fallback; }
   /** #147: "2026-12-12 18:40" style label for a History item. */
   function otherLabel(it) { return ((it && it.date) || "") + (it && it.time ? " " + it.time : ""); }
   var api = { snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen,
-    otherOn: otherOn, otherStale: otherStale, otherLabel: otherLabel, titleOf: titleOf, MAX_LIVE: MAX_LIVE };
+    otherOn: otherOn, otherStale: otherStale, otherLabel: otherLabel, titleOf: titleOf, byGroup: byGroup, MAX_LIVE: MAX_LIVE };
   root.AgentRail = api;
 
   var doc = root.document;
@@ -87,6 +102,7 @@
   var editing = null; // #196: the conversation whose name is being typed (paint waits)
   function P() { return root.AgentPrefs && root.AgentPrefs.title ? root.AgentPrefs : null; }
   function named(id) { var p = P(); return p ? p.title(id) : ""; }
+  function groupOfId(id) { var p = P(); return p && p.group ? p.group(id) : ""; }
   function App() { return root.__agentWebchat || null; }
   function cur() { var a = App(); return a && a.cur ? a.cur() : null; }
   function ls(k, v) {
@@ -138,7 +154,7 @@
 
   /** app.js: called instead of ending `s` when another conversation is about to be shown. */
   api.park = function (s, nextConversationId) {
-    if (!s || !s.mount || !s.conversationId || !els.parked) return false;
+    if (!s || !s.mount || !s.conversationId || !els.parked || s.__idleEnded) return false; // #195: ended = stop it
     // the conversation being opened may already be parked (e.g. History -> Continue): drop that copy
     parked = parked.filter(function (p) {
       if (nextConversationId && p.conversationId === nextConversationId) { closeLive(p, true); return false; }
@@ -388,16 +404,40 @@
     els.list.innerHTML = "";
     if (sec.live.length) els.list.appendChild(el("div", "railsec", "Open in this tab"));
     sec.live.forEach(function (x) { els.list.appendChild(row(x.s.conversationId, m, { live: x.s, current: x.s === c, working: x.working, unread: x.s.__rail ? x.s.__rail.unread : 0, at: x.lastAt })); });
-    if (sec.recent.length) els.list.appendChild(el("div", "railsec", "Recent"));
-    sec.recent.forEach(function (r) { els.list.appendChild(row(r.conversationId, m, { recent: r, at: (m[r.conversationId] && m[r.conversationId].at) || r.at })); });
     var on = otherIsOn(), oth = [];
     if (els.other && els.other.checked !== on) els.other.checked = on; // History's tick-box is the same setting
     if (on && root.AgentSessions && root.AgentSessions.pickOther) {
       fetchOther(false);
       var ids = sec.live.map(function (x) { return x.conversationId; }).concat(sec.recent.map(function (r) { return r.conversationId; }));
       oth = root.AgentSessions.pickOther(other.items, ids, cfg.otherDevicesMax || 8);
+    }
+    // #197: chats you put in a group (📁) are listed under that group, recent and other-device ones alike
+    var S = root.AgentSessions, oidOf = function (it) { return S && S.convOfPath ? S.convOfPath(it.path) : ""; };
+    var rg = byGroup(sec.recent, function (r) { return groupOfId(r.conversationId); }, P() && P().groups ? P().groups() : []);
+    var og = byGroup(oth, function (it) { return groupOfId(oidOf(it)); }, []);
+    var groups = {};
+    rg.groups.concat(og.groups).forEach(function (g) { groups[g.name] = groups[g.name] || { recent: [], other: [] }; });
+    rg.groups.forEach(function (g) { groups[g.name].recent = g.rows; });
+    og.groups.forEach(function (g) { groups[g.name].other = g.rows; });
+    var gnames = (P() && P().groups ? P().groups() : []).filter(function (n) { return groups[n]; });
+    Object.keys(groups).forEach(function (n) { if (gnames.indexOf(n) < 0) gnames.push(n); });
+    gnames.forEach(function (n) {
+      var g = groups[n], closed = !!(P() && P().isCollapsed && P().isCollapsed(n)), count = g.recent.length + g.other.length;
+      var h = el("button", "railsec railgroup", (closed ? "\u25b8 " : "\u25be ") + "\ud83d\udcc1 " + n + " (" + count + ")");
+      h.type = "button";
+      h.setAttribute("aria-expanded", closed ? "false" : "true");
+      h.title = (closed ? "Show" : "Hide") + " the chats in this group (follows your access code)";
+      h.addEventListener("click", function () { if (P() && P().toggleGroup) P().toggleGroup(n); schedulePaint(); });
+      els.list.appendChild(h);
+      if (closed) return;
+      g.recent.forEach(function (r) { els.list.appendChild(row(r.conversationId, m, { recent: r, at: (m[r.conversationId] && m[r.conversationId].at) || r.at })); });
+      g.other.forEach(function (it) { els.list.appendChild(otherRow(it)); });
+    });
+    if (rg.plain.length) els.list.appendChild(el("div", "railsec", "Recent"));
+    rg.plain.forEach(function (r) { els.list.appendChild(row(r.conversationId, m, { recent: r, at: (m[r.conversationId] && m[r.conversationId].at) || r.at })); });
+    if (on && root.AgentSessions && root.AgentSessions.pickOther) {
       els.list.appendChild(el("div", "railsec", "Other devices"));
-      oth.forEach(function (it) { els.list.appendChild(otherRow(it)); });
+      og.plain.forEach(function (it) { els.list.appendChild(otherRow(it)); });
       if (!oth.length) els.list.appendChild(el("p", "muted railnote", other.loading || !other.at ? "Loading\u2026" : other.err ? "Could not load: " + other.err : "No other recent chats of yours."));
     }
     if (!sec.live.length && !sec.recent.length && !on) els.list.appendChild(el("p", "muted", "No conversations yet."));
@@ -412,13 +452,14 @@
     b.appendChild(badge);
     var mid = el("span", "railmid");
     mid.appendChild(el("span", "railtitle", titleOf(named(id), m[id] && m[id].title, o.current ? "Current chat" : "Chat " + id.slice(0, 6) + "…")));
-    mid.appendChild(el("span", "railsub", (ag && ag.name ? ag.name + " · " : "") + ago(o.at)));
+    mid.appendChild(el("span", "railsub", (ag && ag.name ? ag.name + " · " : "") + ago(o.at) + (m[id] && m[id].ended ? " · ended" : "") + (o.live && groupOfId(id) ? " · \ud83d\udcc1 " + groupOfId(id) : "")));
     b.appendChild(mid);
     if (o.working) b.appendChild(el("span", "railwork", "…")).title = "Agent is working";
     if (o.unread) b.appendChild(el("span", "railunread", String(o.unread))).title = o.unread + " new repl" + (o.unread === 1 ? "y" : "ies");
     b.title = (o.live ? (o.current ? "Open now" : "Open in this tab - switch instantly") : "Continue (reconnects)") + " · " + id;
     var go = function () { if (o.live) open(o.live); else if (o.recent) continueRecent(o.recent); };
     renameButton(b, mid, id, (m[id] && m[id].title) || "");
+    groupButton(b, mid, id);
     b.addEventListener("click", go);
     b.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     if (o.live && !o.current) {
@@ -449,6 +490,7 @@
     b.title = "Continue here (reconnects) \u00b7 " + it.path;
     var go = function () { if (b.getAttribute("aria-busy") !== "true") continueOther(it, b); };
     if (oid) renameButton(b, mid, oid, "");
+    if (oid) groupButton(b, mid, oid);
     b.addEventListener("click", go);
     b.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     return b;
@@ -494,6 +536,64 @@
     });
     b.appendChild(r);
   }
+
+  /** #197: 📁 next to a chat -> pick a group, "New group...", or "No group" (Esc / click away = no change). */
+  function groupButton(b, mid, id) {
+    if (!id || !P() || !P().setGroup || cfg.chatGroups === false) return;
+    var r = el("button", "railren railgrp", "\ud83d\udcc1");
+    r.type = "button";
+    r.title = "Put this chat in a group (groups follow your access code to your other devices)";
+    r.setAttribute("aria-label", "Group");
+    r.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var t = mid.querySelector(".railtitle") || mid.firstChild;
+      var sel = el("select", "railname");
+      sel.setAttribute("aria-label", "Group for this chat");
+      var cur0 = groupOfId(id);
+      [["", "No group"]].concat(P().groups().map(function (n) { return [n, "\ud83d\udcc1 " + n]; })).concat([["\u0000new", "New group\u2026"]]).forEach(function (x) {
+        var o = el("option", "", x[1]);
+        o.value = x[0];
+        sel.appendChild(o);
+      });
+      sel.value = cur0;
+      editing = id;
+      var done = false;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        editing = null;
+        if (v !== null && v !== cur0) P().setGroup(id, v);
+        schedulePaint();
+      }
+      function askName() {
+        var inp = el("input", "railname");
+        inp.type = "text";
+        inp.maxLength = P().GROUP_MAX || 40;
+        inp.placeholder = "Group name";
+        inp.setAttribute("aria-label", "New group name");
+        inp.addEventListener("keydown", function (ev) {
+          ev.stopPropagation();
+          if (ev.key === "Enter") { ev.preventDefault(); finish(P().cleanGroup(inp.value) || null); } else if (ev.key === "Escape") { ev.preventDefault(); finish(null); }
+        });
+        inp.addEventListener("click", function (ev) { ev.stopPropagation(); });
+        inp.addEventListener("blur", function () { finish(P().cleanGroup(inp.value) || null); });
+        mid.replaceChild(inp, sel);
+        inp.focus();
+      }
+      sel.addEventListener("click", function (ev) { ev.stopPropagation(); });
+      sel.addEventListener("keydown", function (ev) { ev.stopPropagation(); if (ev.key === "Escape") { ev.preventDefault(); finish(null); } });
+      sel.addEventListener("change", function () { if (sel.value === "\u0000new") askName(); else finish(sel.value); });
+      sel.addEventListener("blur", function () { setTimeout(function () { if (!done && mid.contains(sel)) finish(null); }, 0); });
+      if (t) mid.replaceChild(sel, t); else mid.insertBefore(sel, mid.firstChild);
+      sel.focus();
+    });
+    b.appendChild(r);
+  }
+
+  /* ---------- #195 idle expiry hooks (web/idle.js) ---------- */
+  api.live = function () { return liveList(); };
+  api.markEnded = function (id) { setMeta(id, { ended: true }); schedulePaint(); };
+  api.closeEnded = function (s) { closeLive(s); };
 
   api.state = function () {
     return { max: MAX_LIVE, current: (cur() || {}).conversationId || null, parked: parked.map(function (s) { return { conversationId: s.conversationId, working: !!s.pendingSince, unread: s.__rail ? s.__rail.unread : 0 }; }) };

@@ -49,6 +49,7 @@
     directline_error: "The agent's Direct Line service rejected the request (check the secret / region).",
     directline_unreachable: "Could not reach Direct Line.",
     conversation_expired: "That conversation has expired on Microsoft's side. You can still view or download its transcript.",
+    conversation_idle_expired: "That chat ended after being idle too long (#195). History still has it - History \u2192 Continue starts a new chat with its text.",
     logging_disabled: "Transcript logging is not enabled on the Worker (LOG_REPO_TOKEN not set).",
     forbidden: "That transcript belongs to someone else.",
     not_found: "Transcript not found.",
@@ -885,6 +886,7 @@
       directLine: directLine, store: window.WebChat.createStore ? window.WebChat.createStore({}, storeMiddleware(holder)) : undefined,
       subs: [], code: code, conversationId: t.conversationId || null, userId: t.userId || ("dl_" + uuid()),
       name: t.name || "", admin: !!t.admin, repos: t.repos || null, startedAt: Date.now(), resumed: !!resumed, logTimer: null, dirty: false,
+      idleMin: typeof t.idleExpireMin === "number" ? t.idleExpireMin : 0, // TODO-6 #195 (web/idle.js)
       replies: [], replyIndex: {}, pendingSince: 0, queued: 0, lastSent: null,
       activityMiddleware: activityMiddleware(holder)
     };
@@ -1264,7 +1266,8 @@
         if (err && err.code === "bad_access_code") throw err;
         return newConversation(code0).then(function (s) {
           // set AFTER the new chat starts (starting a chat clears notices)
-          if (err) notice("Couldn't continue the previous conversation, so a new one was started. It's still in History.");
+          if (err && err.code === "conversation_idle_expired") notice("Your last chat ended after being idle too long, so a new one was started. It's still in History."); // #195
+          else if (err) notice("Couldn't continue the previous conversation, so a new one was started. It's still in History.");
           return s;
         });
       })

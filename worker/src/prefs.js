@@ -3,8 +3,11 @@
  * not per browser). #196 (23:02 IST): chat names given with ✎ Rename follow the code too.
  *
  * POST /prefs {op:"get"}                       -> {prefs:{otherDevices?, titles}, updatedAt}
- * POST /prefs {op:"set", patch:{otherDevices?: true|false, titles?: {<conversationId>: "name" | "" | null}}}
- *                                              -> the merged {prefs, updatedAt}   ("" / null removes a name)
+ * POST /prefs {op:"set", patch:{otherDevices?: true|false, titles?: {<conversationId>: "name" | "" | null},
+ *                              groups?: {<conversationId>: "group" | "" | null}, collapsed?: ["group", ...]}}
+ *                                              -> the merged {prefs, updatedAt}   ("" / null removes a name / group)
+ * #197 (decided by the bridge 2026-12-13): chat groups = folders the person makes (📁 in the Chats list); collapsed =
+ * the groups shown closed (the list is replaced as a whole). Max PREFS_GROUPS_MAX different groups.
  * Any valid access code (readOnly included: these are only the person's own page settings).
  * Stored as ONE small JSON file per person in the logs repo: prefs/<person slug>.json (never the code itself).
  * Writes read the file first and send its sha; a parallel write from another device (409/422) is re-read and
@@ -17,6 +20,8 @@ import { identify, rateLimited, json, ghHeaders, contentsUrl, b64utf8, CONV_RE }
 
 export const PREFS_TITLE_MAX = 80; // characters per chat name
 export const PREFS_TITLES_MAX = 300; // names kept per person (oldest dropped first)
+export const PREFS_GROUP_MAX = 40; // characters per group name (#197)
+export const PREFS_GROUPS_MAX = 50; // different groups per person (#197)
 const TRIES = 3;
 
 export function prefsOn(env) {
@@ -33,6 +38,11 @@ export function cleanTitle(v) {
   return v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, PREFS_TITLE_MAX).trim();
 }
 
+/** Pure: one group name (#197), cleaned like a chat name but max PREFS_GROUP_MAX. */
+export function cleanGroup(v) {
+  return cleanTitle(v).slice(0, PREFS_GROUP_MAX).trim();
+}
+
 /** Pure: a stored/sent prefs object -> only the known keys with valid values. */
 export function cleanPrefs(p) {
   const src = p && typeof p === "object" ? p : {};
@@ -45,6 +55,19 @@ export function cleanPrefs(p) {
   }
   const keys = Object.keys(out.titles);
   if (keys.length > PREFS_TITLES_MAX) for (const k of keys.slice(0, keys.length - PREFS_TITLES_MAX)) delete out.titles[k];
+  // #197: groups {conv: name}; newest entries kept; at most PREFS_GROUPS_MAX different names
+  const g = src.groups && typeof src.groups === "object" && !Array.isArray(src.groups) ? src.groups : {};
+  const gk = Object.keys(g).filter((k) => CONV_RE.test(k) && cleanGroup(g[k])).slice(-PREFS_TITLES_MAX);
+  const names = new Set();
+  out.groups = {};
+  for (const k of gk) {
+    const v = cleanGroup(g[k]);
+    if (!names.has(v) && names.size >= PREFS_GROUPS_MAX) continue;
+    names.add(v);
+    out.groups[k] = v;
+  }
+  const c = Array.isArray(src.collapsed) ? src.collapsed : [];
+  out.collapsed = [...new Set(c.map(cleanGroup).filter(Boolean))].slice(0, PREFS_GROUPS_MAX);
   return out;
 }
 
@@ -54,7 +77,7 @@ export function patchInput(body) {
   const p = b.patch && typeof b.patch === "object" && !Array.isArray(b.patch) ? b.patch : null;
   if (!p) return { error: "no_patch" };
   const out = {};
-  for (const k of Object.keys(p)) if (k !== "otherDevices" && k !== "titles") return { error: "unknown_setting", setting: k.slice(0, 40) };
+  for (const k of Object.keys(p)) if (["otherDevices", "titles", "groups", "collapsed"].indexOf(k) < 0) return { error: "unknown_setting", setting: k.slice(0, 40) };
   if ("otherDevices" in p) {
     if (typeof p.otherDevices !== "boolean") return { error: "bad_value", setting: "otherDevices" };
     out.otherDevices = p.otherDevices;
@@ -71,6 +94,21 @@ export function patchInput(body) {
       out.titles[k] = t[k] === null ? "" : cleanTitle(t[k]);
     }
   }
+  if ("groups" in p) {
+    const t = p.groups;
+    if (!t || typeof t !== "object" || Array.isArray(t)) return { error: "bad_value", setting: "groups" };
+    const keys = Object.keys(t);
+    if (keys.length > 50) return { error: "too_many", max: 50 };
+    out.groups = {};
+    for (const k of keys) {
+      if (!CONV_RE.test(k) || (t[k] !== null && typeof t[k] !== "string")) return { error: "bad_value", setting: "groups" };
+      out.groups[k] = t[k] === null ? "" : cleanGroup(t[k]);
+    }
+  }
+  if ("collapsed" in p) {
+    if (!Array.isArray(p.collapsed) || p.collapsed.length > PREFS_GROUPS_MAX || p.collapsed.some((x) => typeof x !== "string")) return { error: "bad_value", setting: "collapsed" };
+    out.collapsed = p.collapsed.map(cleanGroup).filter(Boolean);
+  }
   if (!Object.keys(out).length) return { error: "no_patch" };
   return { patch: out };
 }
@@ -83,6 +121,11 @@ export function mergePrefs(prefs, patch) {
     delete out.titles[k];
     if (patch.titles[k]) out.titles[k] = patch.titles[k];
   }
+  for (const k of Object.keys(patch.groups || {})) {
+    delete out.groups[k];
+    if (patch.groups[k]) out.groups[k] = patch.groups[k];
+  }
+  if (Array.isArray(patch.collapsed)) out.collapsed = patch.collapsed.slice();
   return cleanPrefs(out);
 }
 

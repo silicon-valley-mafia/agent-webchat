@@ -1,5 +1,6 @@
 /* agent-webchat: TODO-6 #194 - settings follow the ACCESS CODE to every device (owner 2026-12-12 22:54 IST),
- *                + #196 - chat names (✎ Rename in the ☰ Chats list) follow the code too.
+ *                + #196 - chat names (✎ Rename in the ☰ Chats list) follow the code too,
+ *                + #197 - chat groups (📁 in the Chats list) and which groups are collapsed, too.
  * Loaded before sessions.js / rail.js. The Worker keeps one small file per person (POST /prefs, worker/src/prefs.js).
  * - On start, when the tab comes back into view (at most once a minute) and every 5 minutes: read the person's
  *   settings and apply them here. "Other devices" (#147) is OFF unless the person ticked it on some device (#194 b).
@@ -10,7 +11,7 @@
   "use strict";
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
   var K = { cache: "agentPrefs", pending: "agentPrefsPending", code: "agentAccessCode", other: "agentOtherDevices" };
-  var STALE_MS = 5 * 60000, VISIBLE_MS = 60000, TITLE_MAX = 80;
+  var STALE_MS = 5 * 60000, VISIBLE_MS = 60000, TITLE_MAX = 80, GROUP_MAX = 40;
 
   /* ---------- pure helpers (tested in worker/test/prefs194.test.js) ---------- */
   /** Short fingerprint of an access code: only to notice that the code changed (the code itself is never sent here). */
@@ -22,22 +23,34 @@
   function cleanTitle(v) {
     return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).trim() : "";
   }
-  /** Merge two patches (later wins; a removed name stays removed). */
+  function cleanGroup(v) { return cleanTitle(v).slice(0, GROUP_MAX).trim(); }
+  /** Merge two patches (later wins; a removed name / group stays removed; collapsed = the later list). */
   function addPatch(a, b) {
-    var out = { titles: {} }, k;
+    var out = { titles: {}, groups: {} }, k;
     [a || {}, b || {}].forEach(function (p) {
       if (typeof p.otherDevices === "boolean") out.otherDevices = p.otherDevices;
       for (k in p.titles || {}) out.titles[k] = p.titles[k] == null ? "" : String(p.titles[k]);
+      for (k in p.groups || {}) out.groups[k] = p.groups[k] == null ? "" : String(p.groups[k]);
+      if (Array.isArray(p.collapsed)) out.collapsed = p.collapsed.slice();
     });
     if (!Object.keys(out.titles).length) delete out.titles;
+    if (!Object.keys(out.groups).length) delete out.groups;
     return out;
   }
   /** Apply a patch to prefs (what the page shows while the Worker is being told). */
   function applyPatch(prefs, patch) {
-    var out = { titles: {} }, k;
+    var out = { titles: {}, groups: {}, collapsed: [] }, k;
     var p = prefs || {};
     if (typeof p.otherDevices === "boolean") out.otherDevices = p.otherDevices;
     for (k in p.titles || {}) out.titles[k] = p.titles[k];
+    for (k in p.groups || {}) out.groups[k] = p.groups[k];
+    if (Array.isArray(p.collapsed)) out.collapsed = p.collapsed.slice();
+    for (k in (patch && patch.groups) || {}) {
+      delete out.groups[k];
+      var g = cleanGroup(patch.groups[k]);
+      if (g) out.groups[k] = g;
+    }
+    if (patch && Array.isArray(patch.collapsed)) out.collapsed = patch.collapsed.map(cleanGroup).filter(Boolean);
     if (patch && typeof patch.otherDevices === "boolean") out.otherDevices = patch.otherDevices;
     for (k in (patch && patch.titles) || {}) {
       delete out.titles[k];
@@ -56,9 +69,15 @@
     if (prefs && typeof prefs.otherDevices === "boolean") return null;
     return localSaved === "1" ? { otherDevices: true } : null;
   }
-  function isEmpty(p) { return !p || (typeof p.otherDevices !== "boolean" && !Object.keys(p.titles || {}).length); }
+  function isEmpty(p) { return !p || (typeof p.otherDevices !== "boolean" && !Object.keys(p.titles || {}).length && !Object.keys(p.groups || {}).length && !Array.isArray(p.collapsed)); }
+  /** #197: the different group names in use, sorted (case-insensitive). */
+  function groupNames(prefs) {
+    var seen = {}, out = [];
+    for (var k in (prefs && prefs.groups) || {}) { var g = prefs.groups[k]; if (g && !seen[g]) { seen[g] = 1; out.push(g); } }
+    return out.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0; });
+  }
 
-  var api = { fp: fp, cleanTitle: cleanTitle, addPatch: addPatch, applyPatch: applyPatch, otherValue: otherValue, adoptLocal: adoptLocal, isEmpty: isEmpty, TITLE_MAX: TITLE_MAX };
+  var api = { fp: fp, cleanTitle: cleanTitle, cleanGroup: cleanGroup, addPatch: addPatch, applyPatch: applyPatch, otherValue: otherValue, adoptLocal: adoptLocal, isEmpty: isEmpty, groupNames: groupNames, TITLE_MAX: TITLE_MAX, GROUP_MAX: GROUP_MAX };
   root.AgentPrefs = api;
 
   /* ---------- page side ---------- */
@@ -80,6 +99,7 @@
   function setPending(patch) { if (isEmpty(patch)) ls(K.pending, null); else ls(K.pending, JSON.stringify({ fp: fp(code()), patch: patch })); }
   /** What the page shows: the synced prefs with any unsent change on top. */
   function prefs() { return applyPatch(cache().prefs, pending()); }
+  function samePatchPart(a, b) { return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b); }
   function store(p, synced) { ls(K.cache, JSON.stringify({ fp: fp(code()), prefs: p, synced: !!synced, at: Date.now() })); }
   function changed() {
     var v = otherValue(prefs(), ls(K.other));
@@ -131,6 +151,8 @@
       var now = pending(), left = { titles: {} }, k;
       if (now && typeof now.otherDevices === "boolean" && now.otherDevices !== p.otherDevices) left.otherDevices = now.otherDevices;
       for (k in (now && now.titles) || {}) if (!p.titles || p.titles[k] !== now.titles[k]) left.titles[k] = now.titles[k];
+      for (k in (now && now.groups) || {}) if (!p.groups || p.groups[k] !== now.groups[k]) { left.groups = left.groups || {}; left.groups[k] = now.groups[k]; }
+      if (now && Array.isArray(now.collapsed) && !samePatchPart(now.collapsed, p.collapsed)) left.collapsed = now.collapsed;
       store(j.prefs || applyPatch(cache().prefs, p), true);
       setPending(left);
       st.status = "on"; st.err = ""; st.at = Date.now();
@@ -147,6 +169,8 @@
     var p = {};
     if (typeof patch.otherDevices === "boolean") p.otherDevices = patch.otherDevices;
     if (patch.titles) { p.titles = {}; for (var k in patch.titles) p.titles[k] = cleanTitle(patch.titles[k]); }
+    if (patch.groups) { p.groups = {}; for (var g in patch.groups) p.groups[g] = cleanGroup(patch.groups[g]); }
+    if (Array.isArray(patch.collapsed)) p.collapsed = patch.collapsed.map(cleanGroup).filter(Boolean);
     setPending(addPatch(pending(), p));
     if (!on || st.status === "off") { store(applyPatch(cache().prefs, p), false); setPending(null); }
     changed();
@@ -160,6 +184,21 @@
     var t = {};
     t[conversationId] = cleanTitle(name);
     api.set({ titles: t });
+  };
+  /** #197: a chat's group ("" = none), put a chat in a group ("" = none), the groups in use, open/close a group. */
+  api.group = function (conversationId) { return (conversationId && prefs().groups[conversationId]) || ""; };
+  api.setGroup = function (conversationId, name) {
+    if (!conversationId) return;
+    var t = {};
+    t[conversationId] = cleanGroup(name);
+    api.set({ groups: t });
+  };
+  api.groups = function () { return groupNames(prefs()); };
+  api.isCollapsed = function (name) { return prefs().collapsed.indexOf(name) >= 0; };
+  api.toggleGroup = function (name) {
+    var c = prefs().collapsed.filter(function (x) { return x !== name; });
+    if (!api.isCollapsed(name)) c.push(name);
+    api.set({ collapsed: c });
   };
   api.get = prefs;
   api.onChange = function (f) { if (typeof f === "function") listeners.push(f); };

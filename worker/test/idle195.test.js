@@ -62,6 +62,7 @@ function setup(ts, opts = {}) {
     if (u.includes("/activities")) {
       actCalls++;
       if (opts.actFail) return new Response("{}", { status: 500 });
+      if (opts.endless) return new Response(JSON.stringify({ activities: [{ id: "a" + actCalls, type: "message", timestamp: lastTs }], watermark: "w" + actCalls }), { status: 200 });
       return new Response(JSON.stringify({ activities: [{ id: "1", type: "message", timestamp: lastTs }], watermark: "1" }), { status: 200 });
     }
     if (u.includes("/tokens/generate")) return new Response(JSON.stringify({ token: "tk", conversationId: "conv-new", expires_in: 3600 }), { status: 200 });
@@ -131,4 +132,16 @@ test("#195 web/idle.js shouldEnd + wiring", () => {
   assert.ok(idle.includes('type: "endOfConversation"'), "the agent is told the conversation is over");
   const html = fs.readFileSync(new URL("../../web/index.html", import.meta.url), "utf8");
   assert.ok(html.indexOf('src="idle.js"') > html.indexOf('src="rail.js"') && html.indexOf('src="idle.js"') < html.indexOf('src="app.js"'));
+});
+
+test("bug hunt 2026-12-13: a chat with more pages than are read is not judged idle; tiny limits never read as 0", async () => {
+  setup(new Date(Date.now() - 99 * H).toISOString(), { endless: true });
+  let r = await call("/resume", "ravi-code", { conversationId: "conv-1" });
+  assert.equal(r.status, 200, "incomplete read -> fail open");
+  assert.equal(actCalls, 10, "stopped at DL_MAX_PAGES");
+  setup(new Date().toISOString());
+  r = await call("/token", "ravi-code", {}, { ...base, IDLE_EXPIRE_HOURS: "0.005" });
+  assert.equal(r.j.idleExpireMin, 1, "18 s limit -> 1 min, not 0 (= never)");
+  r = await call("/token", "ravi-code", {}, { ...base, IDLE_EXPIRE_HOURS: "0" });
+  assert.equal(r.j.idleExpireMin, 0);
 });

@@ -638,7 +638,11 @@ const app = {
       if (rb && typeof rb.conversationId === "string" && CONV_RE.test(rb.conversationId)) {
         let last = 0;
         try {
-          last = lastActivityMs(await fetchActivities(aEnv, rb.conversationId, {}));
+          const meta = {};
+          const acts = await fetchActivities(aEnv, rb.conversationId, meta);
+          // bug hunt 2026-12-13: a long chat can have more pages than fetchActivities reads; then the newest activity
+          // is unknown and the oldest pages would make a busy chat look idle -> don't judge (fail open)
+          last = meta.complete === false ? 0 : lastActivityMs(acts);
         } catch (e) {
           last = 0; // can't read it: allow (fail open)
         }
@@ -651,7 +655,7 @@ const app = {
       if (!j) return res;
       j.agent = { id: a.id, name: a.name, initials: a.initials, ...(a.color ? { color: a.color } : {}) }; // + #56c colour
       j.role = personRole(env, code, person, cf.cfg); // TODO #7 (advisory, see personRole)
-      j.idleExpireMin = Math.round(idleH * 60); // TODO-6 #195: web/idle.js ends open chats idle this long (0 = never)
+      j.idleExpireMin = idleH > 0 ? Math.max(1, Math.round(idleH * 60)) : 0; // a limit under 30 s must not read as 0 = never // TODO-6 #195: web/idle.js ends open chats idle this long (0 = never)
       const up = uploadRules(env, code, person, cf.cfg); // TODO #7: may this person save attachments to GitHub?
       j.uploads = { on: up.on, ...(up.maxMB ? { maxMB: up.maxMB } : {}) };
       const ce = configEntry(cf.cfg, person); // TODO #7: the page can say when the code runs out

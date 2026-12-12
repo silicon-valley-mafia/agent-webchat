@@ -77,7 +77,32 @@
     return out.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0; });
   }
 
-  var api = { fp: fp, cleanTitle: cleanTitle, cleanGroup: cleanGroup, addPatch: addPatch, applyPatch: applyPatch, otherValue: otherValue, adoptLocal: adoptLocal, isEmpty: isEmpty, groupNames: groupNames, TITLE_MAX: TITLE_MAX, GROUP_MAX: GROUP_MAX };
+  /** Bug hunt 2026-12-13: at most CHUNK names / groups per request (the Worker refuses more as too_many). */
+  var CHUNK = 50;
+  function chunk(p) {
+    if (!p) return p;
+    var out = {}, k, n;
+    if (typeof p.otherDevices === "boolean") out.otherDevices = p.otherDevices;
+    if (Array.isArray(p.collapsed)) out.collapsed = p.collapsed.slice();
+    ["titles", "groups"].forEach(function (f) {
+      if (!p[f]) return;
+      n = 0;
+      for (k in p[f]) { if (n >= CHUNK) break; out[f] = out[f] || {}; out[f][k] = p[f][k]; n++; }
+    });
+    return out;
+  }
+  /** What is still to send after `sent` went through (or was refused): changes made meanwhile + what didn't fit. */
+  function rest(now, sent) {
+    var left = { titles: {} }, k;
+    sent = sent || {};
+    if (now && typeof now.otherDevices === "boolean" && now.otherDevices !== sent.otherDevices) left.otherDevices = now.otherDevices;
+    for (k in (now && now.titles) || {}) if (!sent.titles || sent.titles[k] !== now.titles[k]) left.titles[k] = now.titles[k];
+    for (k in (now && now.groups) || {}) if (!sent.groups || sent.groups[k] !== now.groups[k]) { left.groups = left.groups || {}; left.groups[k] = now.groups[k]; }
+    if (now && Array.isArray(now.collapsed) && JSON.stringify(now.collapsed) !== JSON.stringify(sent.collapsed || null)) left.collapsed = now.collapsed;
+    return left;
+  }
+
+  var api = { chunk: chunk, rest: rest, CHUNK: CHUNK, fp: fp, cleanTitle: cleanTitle, cleanGroup: cleanGroup, addPatch: addPatch, applyPatch: applyPatch, otherValue: otherValue, adoptLocal: adoptLocal, isEmpty: isEmpty, groupNames: groupNames, TITLE_MAX: TITLE_MAX, GROUP_MAX: GROUP_MAX };
   root.AgentPrefs = api;
 
   /* ---------- page side ---------- */
@@ -112,7 +137,7 @@
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           if (r.status === 404) return { off: true }; // older Worker without /prefs
-          if (!r.ok || (j && j.error)) throw new Error((j && j.error) || ("HTTP " + r.status));
+          if (!r.ok || (j && j.error)) { var err = new Error((j && j.error) || ("HTTP " + r.status)); err.status = r.status; throw err; }
           return j;
         });
       });
@@ -142,17 +167,13 @@
     clearTimeout(timer);
     if (!ready() || st.status === "off") return;
     if (st.sending) { timer = setTimeout(flush, 800); return; }
-    var p = pending();
+    var p = chunk(pending());
     if (isEmpty(p)) return;
     st.sending = true;
     post({ op: "set", patch: p }).then(function (j) {
       if (j.off) { st.status = "off"; return; }
-      // only drop what was sent: a change made while sending stays pending
-      var now = pending(), left = { titles: {} }, k;
-      if (now && typeof now.otherDevices === "boolean" && now.otherDevices !== p.otherDevices) left.otherDevices = now.otherDevices;
-      for (k in (now && now.titles) || {}) if (!p.titles || p.titles[k] !== now.titles[k]) left.titles[k] = now.titles[k];
-      for (k in (now && now.groups) || {}) if (!p.groups || p.groups[k] !== now.groups[k]) { left.groups = left.groups || {}; left.groups[k] = now.groups[k]; }
-      if (now && Array.isArray(now.collapsed) && !samePatchPart(now.collapsed, p.collapsed)) left.collapsed = now.collapsed;
+      // only drop what was sent: a change made while sending (or one that didn't fit the request) stays pending
+      var left = rest(pending(), p);
       store(j.prefs || applyPatch(cache().prefs, p), true);
       setPending(left);
       st.status = "on"; st.err = ""; st.at = Date.now();
@@ -160,6 +181,14 @@
       if (!isEmpty(left)) timer = setTimeout(flush, 300);
     }, function (e) {
       st.err = (e && e.message) || "error";
+      if (e && e.status === 400) {
+        // refused as invalid: sending it again can never work and would block every later change -> drop that part
+        var left = rest(pending(), p);
+        setPending(left);
+        changed();
+        if (!isEmpty(left)) timer = setTimeout(flush, 300);
+        return;
+      }
       timer = setTimeout(flush, 30000); // kept; tried again later (and on the next load)
     }).then(function () { st.sending = false; });
   }

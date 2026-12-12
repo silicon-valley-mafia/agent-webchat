@@ -36,7 +36,6 @@
       .replace(/^([ \t]*>[ \t]*)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gim, "$1$2");
   }
   /**
-   * The activity a rendered bubble belongs to:  /**
    * The activity a rendered bubble belongs to. First the WHOLE visible text, newest unused message from the same side
    * first: if that exact message has no server timestamp yet (still being sent) the answer is null and the next scan
    * tries again - #193 left-over: before, "old prompt" + more text (Ctrl+Z, Reuse) borrowed the OLD prompt's time,
@@ -67,8 +66,6 @@
       if (ak && (ak === k || (k.length < 24 && ak.indexOf(k) === 0))) return a;
     }
     return null;
-  }
-  /** "Fri, 27 Nov 2026    return null;
   }
   /** "Fri, 27 Nov 2026, 17:08:08 IST" in the browser's locale and time zone (timeZone option for tests). */
   function format(iso, opts) {

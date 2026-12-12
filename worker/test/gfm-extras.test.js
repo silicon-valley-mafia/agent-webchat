@@ -88,3 +88,15 @@ test("dollarMath splits reply text at $..$; CDN libraries are pinned with SRI", 
 test("mermaid fences keep their language for the diagram pass", () => {
   assert.equal(r("```mermaid\ngraph TD; A-->B\n```"), '<pre data-lang="mermaid"><code class="language-mermaid">graph TD; A--&gt;B\n</code></pre>');
 });
+
+// Bug hunt 2026-12-13: ">" a few thousand deep (or "- - - …") overflowed the stack and nothing rendered.
+test("deep nesting: quotes / lists past 50 levels become plain text instead of a stack overflow", () => {
+  for (const md of [">".repeat(20000) + " deep", "> ".repeat(10000) + "deep", "- ".repeat(10000) + "deep", "> - ".repeat(5000) + "deep"]) {
+    const html = r(md);
+    assert.ok(html.includes("deep"), "the text is still shown");
+    assert.ok((html.match(/<blockquote>|<li>/g) || []).length <= 51, "at most 50 nested levels + the plain-text rest");
+  }
+  assert.ok(G.renderPrompt(">".repeat(20000)).length > 0);
+  // ordinary nesting is unchanged
+  assert.equal(r("> > a"), "<blockquote><blockquote><p>a</p></blockquote></blockquote>");
+});

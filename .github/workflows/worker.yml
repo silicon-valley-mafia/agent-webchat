@@ -45,6 +45,7 @@ jobs:
       HAS_AGENT_SECRETS: ${{ secrets.AGENT_SECRETS != '' }}
       HAS_APPS: ${{ secrets.LOGS_APP_KEY != '' || secrets.OPS_APP_KEY != '' }}
       HAS_PEOPLE_TOKEN: ${{ secrets.PEOPLE_WRITE_TOKEN != '' }}
+      HAS_IDENTITY_KEY: ${{ secrets.IDENTITY_KEY != '' }}
     steps:
       - uses: actions/checkout@v7
       - name: Skip notice
@@ -110,6 +111,16 @@ jobs:
         run: |
           if [ "${#OWNER_PEPPER}" -lt 32 ]; then echo "OWNER_PEPPER must be at least 32 characters (e.g. openssl rand -hex 32)" >&2; exit 1; fi
           printf '%s' "$OWNER_PEPPER" | npx --yes wrangler@3 secret put OWNER_PEPPER
+      - name: Set identity header signing key (TODO #62, optional - else derived from OWNER_PEPPER)
+        if: env.CF_TOKEN != '' && env.HAS_IDENTITY_KEY == 'true'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          IDENTITY_KEY: ${{ secrets.IDENTITY_KEY }}
+        run: |
+          if [ "${#IDENTITY_KEY}" -lt 32 ]; then echo "IDENTITY_KEY must be at least 32 characters (e.g. openssl rand -hex 32)" >&2; exit 1; fi
+          printf '%s' "$IDENTITY_KEY" | npx --yes wrangler@3 secret put IDENTITY_KEY
       - name: Set Insert file read-only token (TODO #37a)
         if: env.CF_TOKEN != '' && env.HAS_FILE_TOKEN == 'true'
         working-directory: worker
@@ -186,4 +197,5 @@ jobs:
           echo "Insert file:        ${{ (env.HAS_FILE_TOKEN == 'true' || env.HAS_SYSTEM_PAT == 'true') && 'ON (folders = files key in the config repo)' || 'off (add AGENT_SYSTEM_PAT, see docs/CONFIG.md)' }}"
           echo "Config repo:        ${{ env.HAS_SYSTEM_PAT == 'true' && 'ON (agent-webchat-config @ main, config/people.json)' || 'no AGENT_SYSTEM_PAT - config repo unreadable, secrets apply (docs/CONFIG.md)' }}"
           echo "Named secrets:      ${{ env.HAS_AGENT_SECRETS == 'true' && 'ON (AGENT_SECRETS, for secretName in the config repo)' || 'none (add AGENT_SECRETS to wire new agents from the config repo)' }}"
+          echo "Identity proof:     ${{ env.HAS_IDENTITY_KEY == 'true' && 'ON (IDENTITY_KEY)' || (env.HAS_OWNER_PEPPER == 'true' && 'ON (derived from OWNER_PEPPER)' || 'none (add OWNER_PEPPER or IDENTITY_KEY)') }}"
           echo "Live check:         GET /health -> config: on | stale | error | off"

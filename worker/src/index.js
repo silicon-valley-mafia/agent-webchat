@@ -28,7 +28,8 @@
  *                   -> creates <folder>/MANIFEST.md in ARTIFACT_REPO
  *   /artifact/put?conversationId&uploadId&name&i&n  body {"message","content":<base64>} streamed to GitHub
  *                   -> creates <folder>/<name>[.partIIofNN]   (create-only, like the logs)
- *   GET /health  -> {ok, configured, logging, artifacts, people}
+ *   GET /health  -> {ok, configured, logging, artifacts, people}; main.js adds {agents, config, errorLog, apps},
+ *                   plus {quota} with ?quota=1 and {repos} with ?repos=1
  *
  * Secrets: DIRECTLINE_SECRET; ACCESS_CODE (owner, admin) and/or ACCESS_CODES (JSON:
  *   {"code": "Name"} or {"code": {"name": "Name", "admin": true}}); LOG_REPO_TOKEN (optional);

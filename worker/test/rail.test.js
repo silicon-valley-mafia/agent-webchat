@@ -71,7 +71,7 @@ test("time: #193 left-over - an edited / Ctrl+Z prompt never borrows the older p
   const old = "please explain the setup and hold time checks in detail";
   const acts = [
     { id: "a", type: "message", text: old, timestamp: "2026-12-12T00:00:00Z", from: { role: "user" } },
-    { id: "r", type: "message", text: "Sure - setup time is ...", timestamp: "2026-12-12T00:00:09Z", from: { role: "bot" } },
+    { id: "r", type: "message", text: "Sure - setup time is the minimum time before the **clock edge**", timestamp: "2026-12-12T00:00:09Z", from: { role: "bot" } },
     { id: "b", type: "message", text: old + " with an example", from: { role: "user" } }, // pending: no timestamp yet
   ];
   // both share the first 24 letters; the old matcher returned "a" for the NEW bubble
@@ -81,7 +81,7 @@ test("time: #193 left-over - an edited / Ctrl+Z prompt never borrows the older p
   assert.equal(T.match(acts, old + " with an example", true).id, "b");
   assert.equal(T.match(acts, old + " with an example", true, { b: true }), null, "never falls back to the shorter prompt");
   // replies keep the 24-letter fallback (rendered Markdown can differ further in)
-  assert.equal(T.match(acts, "Sure - setup time is ... (rendered differently)", false).id, "r");
+  assert.equal(T.match(acts, "Sure - setup time is the minimum time before the clock edge [1]", false).id, "r");
 });
 
 test("time: format gives date, time with seconds and zone", () => {

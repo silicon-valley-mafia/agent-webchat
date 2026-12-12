@@ -28,6 +28,10 @@ HISTORY_DAYS = "7"
 # TODO-6 #195: chats idle longer than this many hours end (0 = never). The config repo (idleExpireHours: global,
 # per agent, per person) wins over this; the owner code never expires unless its own entry sets hours. src/idle.js
 IDLE_EXPIRE_HOURS = "24"
+# TODO-6 #198: who may open the admin page (web/admin.html) while it is on: "owner" (the ACCESS_CODE only),
+# "admins" (+ people with "adminPage": true in config/people.json) or "off". The page is ON only while ADMIN_UNTIL is in
+# the future - set by .github/workflows/admin-page.yml (never put ADMIN_UNTIL here: a normal deploy must turn it off).
+ADMIN_PAGE_WHO = "owner"
 
 # Secrets - NEVER put them in this file. Set them with:
 #   npx wrangler secret put DIRECTLINE_SECRET

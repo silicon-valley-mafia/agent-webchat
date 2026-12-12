@@ -6,6 +6,7 @@ import "../../web/timestamps.js";
 import "./prefs194.test.js"; // TODO-6 #194 / #196 (Worker /prefs + web/prefs.js)
 import "./idle195.test.js"; // TODO-6 #195 (idle expiry)
 import "./groups197.test.js"; // TODO-6 #197 (chat groups)
+import "./admin198.test.js"; // TODO-6 #198 (admin page)
 
 const R = globalThis.AgentRail;
 const T = globalThis.AgentTime;

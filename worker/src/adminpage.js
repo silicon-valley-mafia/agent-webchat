@@ -1,0 +1,176 @@
+/**
+ * TODO-6 #198: web chat admin page (owner 2026-12-12 23:26 / 23:32 IST; contents decided by the bridge 2026-12-13).
+ * Lives in agent-webchat only (not github-mcp: separation rule).
+ *
+ * ON only while the deploy var ADMIN_UNTIL (epoch ms, or an ISO time) is in the future. Workflow .github/workflows/admin-page.yml
+ * deploys the Worker with ADMIN_UNTIL = now + minutes (default 15) to turn it on, and without it to turn it off; a
+ * scheduled run of the same workflow tidies up an expired one. Any normal Worker deploy also turns it off.
+ * Login = the chat access code. Allowed: the owner code (ACCESS_CODE) always; when ADMIN_PAGE_WHO = "admins" also
+ * people with "adminPage": true in config/people.json (a per-person admin flag for this page only - normal people's
+ * codes are never admin codes). ADMIN_PAGE_WHO = "off" refuses everyone.
+ *
+ * POST /admin {op}:
+ *   {op:"status"}                                        -> {until, who, you, canWrite}
+ *   {op:"get"}                                           -> {idle:{global, envDefault, agents:[...], people:[...]}, admins:[...]}
+ *   {op:"setIdle", scope:"global"|"agent"|"person", id?, hours: number|null}   null = remove (falls back)
+ *   {op:"setAdminPage", slug, on: true|false}            (owner code only)
+ * Writes change config/people.json like the People page (src/peopleadmin.js: PEOPLE_WRITE_TOKEN, else the ops App,
+ * else the config token), one commit each, re-applied on a parallel change.
+ */
+import { identify, rateLimited, json, people as secretPeople } from "./index.js";
+import { configOn, normalizeConfig, _resetConfigCache } from "./config.js";
+import { readPeopleFile, writePeopleFile } from "./peopleadmin.js";
+import { normHours } from "./idle.js";
+
+const SLUG_RE = /^[a-z0-9-]{1,24}$/;
+const AGENT_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Pure: {on, until} from ADMIN_UNTIL. */
+export function adminWindow(env, now = Date.now()) {
+  const raw = String((env && env.ADMIN_UNTIL) || "").trim();
+  const t = /^\d{10,16}$/.test(raw) ? Number(raw) : Date.parse(raw); // epoch ms (admin-page.yml) or an ISO time
+  return { on: Number.isFinite(t) && t > now, until: Number.isFinite(t) ? new Date(t).toISOString() : null };
+}
+
+export function adminWho(env) {
+  const m = String((env && env.ADMIN_PAGE_WHO) || "owner").trim().toLowerCase();
+  return m === "admins" || m === "off" ? m : "owner";
+}
+
+/** Pure: may this code use the page? -> "owner" | "admin" | "" */
+export function adminRole(env, code, entry) {
+  const who = adminWho(env);
+  if (who === "off") return "";
+  if (env.ACCESS_CODE && code === env.ACCESS_CODE) return "owner";
+  if (who === "admins" && entry && entry.adminPage === true) return "admin";
+  return "";
+}
+
+/** Pure: apply one change to the raw people.json object (a copy is returned). -> {raw} | {error} */
+export function applyAdminChange(raw0, ch) {
+  const raw = JSON.parse(JSON.stringify(isObj(raw0) ? raw0 : {}));
+  if (ch.op === "setIdle") {
+    let h = null;
+    if (ch.hours !== null && ch.hours !== undefined && ch.hours !== "") {
+      h = normHours(ch.hours);
+      if (h === undefined) return { error: "bad_hours" };
+    }
+    let target;
+    if (ch.scope === "global") target = raw;
+    else if (ch.scope === "agent") {
+      if (!AGENT_RE.test(String(ch.id || ""))) return { error: "bad_id" };
+      if (!isObj(raw.agents)) raw.agents = {};
+      if (!isObj(raw.agents[ch.id])) {
+        if (h === null) return { raw };
+        raw.agents[ch.id] = {};
+      }
+      target = raw.agents[ch.id];
+    } else if (ch.scope === "person") {
+      const slug = String(ch.id || "").toLowerCase();
+      if (!SLUG_RE.test(slug)) return { error: "bad_id" };
+      if (!isObj(raw.people)) raw.people = {};
+      if (!isObj(raw.people[slug])) {
+        if (h === null) return { raw };
+        raw.people[slug] = {}; // e.g. the owner (a secret person): an entry with only this setting
+      }
+      target = raw.people[slug];
+    } else return { error: "bad_scope" };
+    if (h === null) delete target.idleExpireHours;
+    else target.idleExpireHours = h;
+    return { raw };
+  }
+  if (ch.op === "setAdminPage") {
+    const slug = String(ch.slug || "").toLowerCase();
+    if (!SLUG_RE.test(slug) || !isObj(raw.people) || !isObj(raw.people[slug])) return { error: "not_found" };
+    if (ch.on === true) raw.people[slug].adminPage = true;
+    else delete raw.people[slug].adminPage;
+    return { raw };
+  }
+  return { error: "bad_op" };
+}
+
+/** Pure: what the page shows. */
+export function adminView(raw, env, registry) {
+  const cfg = normalizeConfig(isObj(raw) ? raw : {});
+  const r = isObj(raw) ? raw : {};
+  const ownerSlug = (secretPeople(env).find((p) => p.code === env.ACCESS_CODE) || {}).slug || "";
+  const agents = (registry || []).map((a) => ({ id: a.id, name: a.name, hours: cfg.agents && cfg.agents[a.id] ? cfg.agents[a.id].idleExpireHours : undefined }));
+  const seen = new Set();
+  const people = [];
+  for (const [slug, e] of Object.entries(cfg.people)) {
+    seen.add(slug);
+    const rawE = isObj(r.people) && isObj(r.people[slug]) ? r.people[slug] : {};
+    people.push({ slug, name: e.name || slug, hours: e.idleExpireHours, adminPage: rawE.adminPage === true, inFile: !!e.codeHash, owner: slug === ownerSlug });
+  }
+  for (const p of secretPeople(env)) {
+    if (seen.has(p.slug)) continue;
+    seen.add(p.slug);
+    people.push({ slug: p.slug, name: p.name, hours: undefined, adminPage: false, inFile: false, owner: p.code === env.ACCESS_CODE, secret: true });
+  }
+  for (const p of people) if (p.owner) p.secret = true;
+  const envDefault = normHours(env.IDLE_EXPIRE_HOURS);
+  return { idle: { global: cfg.idleExpireHours, envDefault: envDefault === undefined ? 24 : envDefault, agents, people }, who: adminWho(env) };
+}
+
+/** Read, apply, write (3 tries on a parallel change). */
+async function changeConfig(env, ch, message) {
+  for (let i = 0; i < 3; i++) {
+    const cur = await readPeopleFile(env);
+    if (cur.error) return cur;
+    const a = applyAdminChange(cur.raw, ch);
+    if (a.error) return { error: a.error, status: a.error === "not_found" ? 404 : 400 };
+    const w = await writePeopleFile(env, a.raw, cur.sha, message);
+    if (w.conflict) continue;
+    if (w.error) return w;
+    _resetConfigCache();
+    return { ok: true, commit: w.commit, via: w.via };
+  }
+  return { error: "busy_try_again", status: 409 };
+}
+
+/** POST /admin (main.js routes it with the allowed origin or ""). cfgEntry(person) -> the person's people.json entry. */
+export async function handleAdmin(request, env, origin, registry, cfgEntryOf, now = Date.now()) {
+  if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
+  const win = adminWindow(env, now);
+  if (!win.on) return json({ error: "admin_page_off", until: win.until }, 403, origin);
+  const code = request.headers.get("X-Access-Code") || "";
+  const person = await identify(env, code);
+  if (!person) {
+    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    return json({ error: "bad_access_code" }, 401, origin);
+  }
+  const entry = cfgEntryOf ? await cfgEntryOf(person) : null;
+  const role = adminRole(env, code, entry);
+  if (!role) return json({ error: adminWho(env) === "off" ? "admin_page_off" : "not_admin" }, 403, origin);
+  let body = {};
+  try {
+    body = (await request.json()) || {};
+  } catch (e) {
+    body = {};
+  }
+  const by = person.slug;
+  if (body.op === "status") return json({ until: win.until, who: adminWho(env), you: { name: person.name, role }, canWrite: configOn(env) }, 200, origin);
+  if (!configOn(env)) return json({ error: "config_off" }, 409, origin);
+  if (body.op === "get") {
+    const cur = await readPeopleFile(env);
+    if (cur.error) return json({ error: cur.error }, cur.status, origin);
+    return json({ ...adminView(cur.raw, env, registry), until: win.until, you: { name: person.name, role } }, 200, origin);
+  }
+  if (body.op === "setIdle") {
+    const label = body.scope === "global" ? "global" : body.scope + " " + String(body.id || "");
+    const r = await changeConfig(env, { op: "setIdle", scope: body.scope, id: body.id, hours: body.hours },
+      "admin: idle expiry " + label + " = " + (body.hours === null || body.hours === undefined || body.hours === "" ? "default" : body.hours + " h") + " (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  if (body.op === "setAdminPage") {
+    if (role !== "owner") return json({ error: "owner_only" }, 403, origin);
+    const r = await changeConfig(env, { op: "setAdminPage", slug: body.slug, on: body.on === true },
+      "admin: admin page " + (body.on === true ? "allowed for " : "removed from ") + String(body.slug || "") + " (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  return json({ error: "bad_op" }, 400, origin);
+}

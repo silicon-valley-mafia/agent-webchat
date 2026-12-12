@@ -182,6 +182,7 @@ export function normalizeConfig(raw) {
     if (Number.isInteger(v.ratePerMin) && v.ratePerMin >= 1 && v.ratePerMin <= 1000) e.ratePerMin = v.ratePerMin;
     const ih = normHours(v.idleExpireHours); // TODO-6 #195: this person's idle limit (hours, 0 = never) - wins over all
     if (ih !== undefined) e.idleExpireHours = ih;
+    if (v.adminPage === true) e.adminPage = true; // TODO-6 #198: may open the admin page (only with ADMIN_PAGE_WHO = admins)
     out.people[slug] = e;
   }
   const agents = normAgents(raw && raw.agents);

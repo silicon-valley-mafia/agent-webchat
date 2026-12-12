@@ -20,7 +20,7 @@ test("#199 admin.html holds both scripts' elements, each id once, and the four t
   }
   const shared = idsUsed(read("admin.js")).filter((x) => idsUsed(read("people.js")).includes(x));
   assert.deepEqual(shared, [], "admin.js and people.js must not share an element (sign-in, messages, reload)");
-  for (const t of ["status", "people", "idle", "access"]) {
+  for (const t of ["status", "people", "agents", "idle", "access"]) {
     assert.ok(html.includes(`href="#${t}" data-tab="${t}"`), "tab link " + t);
     assert.ok(html.includes(`data-panel="${t}"`), "panel " + t);
   }

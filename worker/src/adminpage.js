@@ -14,17 +14,26 @@
  *   {op:"get"}                                           -> {idle:{global, envDefault, agents:[...], people:[...]}, admins:[...]}
  *   {op:"setIdle", scope:"global"|"agent"|"person", id?, hours: number|null}   null = remove (falls back)
  *   {op:"setAdminPage", slug, on: true|false}            (owner code only)
+ *   {op:"setAgent", id, look:{name?, initials?, color?, description?}}   TODO-6 #200: how an agent looks (config
+ *        agents.<id>); "" or null removes a key (falls back to the AGENTS secret / the id). Other keys are kept.
  * Writes change config/people.json like the People page (src/peopleadmin.js: PEOPLE_WRITE_TOKEN, else the ops App,
  * else the config token), one commit each, re-applied on a parallel change.
  */
 import { identify, rateLimited, json, people as secretPeople } from "./index.js";
-import { configOn, normalizeConfig, _resetConfigCache } from "./config.js";
+import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE } from "./config.js";
 import { readPeopleFile, writePeopleFile, retryPause } from "./peopleadmin.js";
 import { normHours } from "./idle.js";
 
 const SLUG_RE = /^[a-z0-9-]{1,24}$/;
 const AGENT_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+/** TODO-6 #200: the look keys the admin page may set on an agent, with their checks (same limits as agentRegistry). */
+export const LOOK_KEYS = {
+  name: (v) => (v.length <= 60 ? v : undefined),
+  initials: (v) => (v.length <= 3 ? v : undefined),
+  color: (v) => (COLOR_RE.test(v) ? v.toLowerCase() : undefined),
+  description: (v) => (v.length <= 200 ? v : undefined),
+};
 
 /** Pure: {on, until} from ADMIN_UNTIL. */
 export function adminWindow(env, now = Date.now()) {
@@ -80,6 +89,28 @@ export function applyAdminChange(raw0, ch) {
     else target.idleExpireHours = h;
     return { raw };
   }
+  if (ch.op === "setAgent") {
+    if (!AGENT_RE.test(String(ch.id || ""))) return { error: "bad_id" };
+    const look = isObj(ch.look) ? ch.look : null;
+    if (!look) return { error: "bad_look" };
+    const set = {}, drop = [];
+    for (const [k, v] of Object.entries(look)) {
+      if (!LOOK_KEYS[k]) return { error: "bad_look", key: k };
+      const t = v === null || v === undefined ? "" : typeof v === "string" ? v.trim() : null;
+      if (t === null) return { error: "bad_look", key: k };
+      if (!t) { drop.push(k); continue; }
+      const ok = LOOK_KEYS[k](t);
+      if (ok === undefined) return { error: "bad_look", key: k };
+      set[k] = ok;
+    }
+    if (!isObj(raw.agents)) raw.agents = {};
+    if (!isObj(raw.agents[ch.id])) raw.agents[ch.id] = {}; // left empty below = removed again
+    const a = raw.agents[ch.id];
+    for (const k of drop) delete a[k];
+    Object.assign(a, set);
+    if (!Object.keys(a).length) delete raw.agents[ch.id];
+    return { raw };
+  }
   if (ch.op === "setAdminPage") {
     const slug = String(ch.slug || "").toLowerCase();
     if (!SLUG_RE.test(slug) || !isObj(raw.people) || !isObj(raw.people[slug])) return { error: "not_found" };
@@ -100,7 +131,13 @@ export function adminView(raw, env, registry) {
   const cfg = normalizeConfig(isObj(raw) ? raw : {});
   const r = isObj(raw) ? raw : {};
   const ownerSlug = (secretPeople(env).find((p) => p.code === env.ACCESS_CODE) || {}).slug || "";
-  const agents = (registry || []).map((a) => ({ id: a.id, name: a.name, hours: cfg.agents && cfg.agents[a.id] ? cfg.agents[a.id].idleExpireHours : undefined }));
+  const agents = (registry || []).map((a) => {
+    const own = isObj(r.agents) && isObj(r.agents[a.id]) ? r.agents[a.id] : {};
+    const look = {}; // TODO-6 #200: what the config file itself sets (the rest comes from the AGENTS secret or the id)
+    for (const k of Object.keys(LOOK_KEYS)) if (typeof own[k] === "string" && own[k]) look[k] = own[k];
+    return { id: a.id, name: a.name, initials: a.initials || "", color: a.color || "", description: a.description || "", look,
+      hours: cfg.agents && cfg.agents[a.id] ? cfg.agents[a.id].idleExpireHours : undefined };
+  });
   const seen = new Set();
   const people = [];
   for (const [slug, e] of Object.entries(cfg.people)) {
@@ -125,7 +162,7 @@ async function changeConfig(env, ch, message) {
     const cur = await readPeopleFile(env);
     if (cur.error) return cur;
     const a = applyAdminChange(cur.raw, ch);
-    if (a.error) return { error: a.error, status: a.error === "not_found" ? 404 : 400 };
+    if (a.error) return { error: a.error, ...(a.key ? { key: a.key } : {}), status: a.error === "not_found" ? 404 : 400 };
     const w = await writePeopleFile(env, a.raw, cur.sha, message);
     if (w.conflict) continue;
     if (w.error) return w;
@@ -173,6 +210,13 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
     const label = body.scope === "global" ? "global" : body.scope + " " + String(body.id || "");
     const r = await changeConfig(env, { op: "setIdle", scope: body.scope, id: body.id, hours: body.hours },
       "admin: idle expiry " + label + " = " + (body.hours === null || body.hours === undefined || body.hours === "" ? "default" : body.hours + " h") + " (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  if (body.op === "setAgent") {
+    if (!(registry || []).some((a) => a.id === body.id)) return json({ error: "unknown_agent", agent: String(body.id || "").slice(0, 40) }, 400, origin);
+    const keys = isObj(body.look) ? Object.keys(body.look).join(", ") : "";
+    const r = await changeConfig(env, { op: "setAgent", id: body.id, look: body.look },
+      "admin: agent " + body.id + " look (" + keys + ") (admin page, by " + by + ")");
     return json(r, r.error ? r.status || 400 : 200, origin);
   }
   if (body.op === "setAdminPage") {

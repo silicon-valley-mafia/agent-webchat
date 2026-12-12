@@ -71,8 +71,10 @@
   /** #147: fetch the list again? Never fetched, or older than ttl ms. */
   function otherStale(at, now, ttl) { return !at || (now || Date.now()) - at >= (ttl || OTHER_TTL); }
   /** #197: rows -> {plain: rows without a group, groups: [{name, rows}]} in the given group order. */
+  // Bug hunt 2026-12-13: group names are typed by people, so maps keyed by them have no prototype - a group named
+  // "toString" / "constructor" / "__proto__" used to crash the whole Chats list (on every device: groups follow the code).
   function byGroup(rows, groupOf, order) {
-    var out = { plain: [], groups: [] }, at = {};
+    var out = { plain: [], groups: [] }, at = Object.create(null);
     (order || []).forEach(function (n) { at[n] = { name: n, rows: [] }; });
     rows.forEach(function (r) {
       var g = groupOf(r);
@@ -415,7 +417,7 @@
     var S = root.AgentSessions, oidOf = function (it) { return S && S.convOfPath ? S.convOfPath(it.path) : ""; };
     var rg = byGroup(sec.recent, function (r) { return groupOfId(r.conversationId); }, P() && P().groups ? P().groups() : []);
     var og = byGroup(oth, function (it) { return groupOfId(oidOf(it)); }, []);
-    var groups = {};
+    var groups = Object.create(null); // keyed by group names (see byGroup)
     rg.groups.concat(og.groups).forEach(function (g) { groups[g.name] = groups[g.name] || { recent: [], other: [] }; });
     rg.groups.forEach(function (g) { groups[g.name].recent = g.rows; });
     og.groups.forEach(function (g) { groups[g.name].other = g.rows; });

@@ -40,3 +40,7 @@ html[data-rail="open"] body { padding-left: 264px; box-sizing: border-box; }
 .railrow.other .railtitle { font-style: italic; }
 .railrow[aria-busy="true"] { opacity: .6; }
 .railnote { margin: 4px 8px; font-size: 12px; }
+.railren { background: transparent; color: var(--muted); border: 0; cursor: pointer; padding: 0 4px; font-size: 12px; visibility: hidden; } /* #196 */
+.railrow:hover .railren, .railrow:focus-within .railren { visibility: visible; }
+@media (hover: none) { .railren { visibility: visible; } }
+.railname { font: inherit; font-size: 13px; width: 100%; min-width: 0; box-sizing: border-box; padding: 2px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg, #fff); color: var(--text); }

@@ -8,7 +8,8 @@
  * - "Other devices" (TODO-6 #147): your newest chats from other devices/browsers, read from the logs (one /history call,
  *   refreshed at most once a minute). Only when the tick-box at the bottom is on - OFF by default (owner 2026-12-12);
  *   same setting as History's "Also show my recent chats from other devices". cfg.otherDevices: false hides both.
- * - "+ New chat" with an agent picker (TODO #20). Title = your first message in that conversation.
+ * - "+ New chat" with an agent picker (TODO #20). Title = your first message in that conversation, or the name you gave
+ *   it with ✎ (TODO-6 #196; the name follows your access code to every device via web/prefs.js, #194).
  * - Keys: Alt+Up / Alt+Down switch between open conversations; Alt+N new chat. ☰ toggles the sidebar.
  * app.js hooks: AgentRail.park(s, nextConversationId) when it would end a session; __agentWebchat.swap/stop/resume/cur.
  * Off switch: sessionRail: false in config.js (app.js then ends the old conversation as before). */
@@ -69,10 +70,12 @@
   function otherOn(saved, flag) { return flag !== false && saved === "1"; }
   /** #147: fetch the list again? Never fetched, or older than ttl ms. */
   function otherStale(at, now, ttl) { return !at || (now || Date.now()) - at >= (ttl || OTHER_TTL); }
+  /** #196: the name shown for a chat: the name you gave it, else its first message, else the fallback. */
+  function titleOf(named, auto, fallback) { return named || auto || fallback; }
   /** #147: "2026-12-12 18:40" style label for a History item. */
   function otherLabel(it) { return ((it && it.date) || "") + (it && it.time ? " " + it.time : ""); }
   var api = { snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen,
-    otherOn: otherOn, otherStale: otherStale, otherLabel: otherLabel, MAX_LIVE: MAX_LIVE };
+    otherOn: otherOn, otherStale: otherStale, otherLabel: otherLabel, titleOf: titleOf, MAX_LIVE: MAX_LIVE };
   root.AgentRail = api;
 
   var doc = root.document;
@@ -81,6 +84,9 @@
   var parked = [];
   var els = {};
   var other = { items: [], at: 0, loading: false, err: "" }; // #147
+  var editing = null; // #196: the conversation whose name is being typed (paint waits)
+  function P() { return root.AgentPrefs && root.AgentPrefs.title ? root.AgentPrefs : null; }
+  function named(id) { var p = P(); return p ? p.title(id) : ""; }
   function App() { return root.__agentWebchat || null; }
   function cur() { var a = App(); return a && a.cur ? a.cur() : null; }
   function ls(k, v) {
@@ -307,6 +313,7 @@
       els.other.checked = otherIsOn();
       els.other.addEventListener("change", function () {
         ls(K.other, els.other.checked ? "1" : "0");
+        if (P() && P().set) P().set({ otherDevices: els.other.checked }); // #194: follows the access code
         other.at = 0;
         fetchOther(true);
         schedulePaint();
@@ -362,6 +369,7 @@
   function schedulePaint() { clearTimeout(paintTimer); paintTimer = setTimeout(paint, 80); }
   function paint() {
     if (!els.list) return;
+    if (editing) { schedulePaint(); return; } // #196: never wipe the name being typed
     var list = agents();
     if (list.length > 1) {
       var want = list.map(function (a) { return a.id; }).join("|");
@@ -403,13 +411,14 @@
     if (ag && ag.name) badge.title = ag.name;
     b.appendChild(badge);
     var mid = el("span", "railmid");
-    mid.appendChild(el("span", "railtitle", (m[id] && m[id].title) || (o.current ? "Current chat" : "Chat " + id.slice(0, 6) + "…")));
+    mid.appendChild(el("span", "railtitle", titleOf(named(id), m[id] && m[id].title, o.current ? "Current chat" : "Chat " + id.slice(0, 6) + "…")));
     mid.appendChild(el("span", "railsub", (ag && ag.name ? ag.name + " · " : "") + ago(o.at)));
     b.appendChild(mid);
     if (o.working) b.appendChild(el("span", "railwork", "…")).title = "Agent is working";
     if (o.unread) b.appendChild(el("span", "railunread", String(o.unread))).title = o.unread + " new repl" + (o.unread === 1 ? "y" : "ies");
     b.title = (o.live ? (o.current ? "Open now" : "Open in this tab - switch instantly") : "Continue (reconnects)") + " · " + id;
     var go = function () { if (o.live) open(o.live); else if (o.recent) continueRecent(o.recent); };
+    renameButton(b, mid, id, (m[id] && m[id].title) || "");
     b.addEventListener("click", go);
     b.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     if (o.live && !o.current) {
@@ -433,14 +442,57 @@
     if (ag && ag.name) badge.title = ag.name;
     b.appendChild(badge);
     var mid = el("span", "railmid");
-    mid.appendChild(el("span", "railtitle", "Chat from " + otherLabel(it)));
+    var oid = root.AgentSessions && root.AgentSessions.convOfPath ? root.AgentSessions.convOfPath(it.path) : "";
+    mid.appendChild(el("span", "railtitle", titleOf(named(oid), "", "Chat from " + otherLabel(it))));
     mid.appendChild(el("span", "railsub", (ag && ag.name ? ag.name + " \u00b7 " : "") + (it.messages || 0) + " msg \u00b7 other device"));
     b.appendChild(mid);
     b.title = "Continue here (reconnects) \u00b7 " + it.path;
     var go = function () { if (b.getAttribute("aria-busy") !== "true") continueOther(it, b); };
+    if (oid) renameButton(b, mid, oid, "");
     b.addEventListener("click", go);
     b.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     return b;
+  }
+
+  /** #196: ✎ next to a chat -> type a new name in place (Enter / click away = save, Esc = cancel, empty = no name). */
+  function renameButton(b, mid, id, auto) {
+    if (!id || !P() || cfg.renameChats === false) return;
+    var r = el("button", "railren", "\u270e");
+    r.type = "button";
+    r.title = "Rename this chat (the name follows your access code to your other devices)";
+    r.setAttribute("aria-label", "Rename chat");
+    r.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var t = mid.querySelector(".railtitle");
+      var inp = el("input", "railname");
+      inp.type = "text";
+      inp.maxLength = P().TITLE_MAX || 80;
+      inp.value = named(id) || auto;
+      inp.placeholder = auto || "Chat name";
+      inp.setAttribute("aria-label", "New name for this chat");
+      editing = id;
+      var done = false;
+      function finish(save) {
+        if (done) return;
+        done = true;
+        editing = null;
+        if (save) {
+          var v = P().cleanTitle(inp.value);
+          if (v !== (named(id) || auto)) P().rename(id, v === auto ? "" : v); // the first message again = no name
+        }
+        schedulePaint();
+      }
+      inp.addEventListener("keydown", function (ev) {
+        ev.stopPropagation();
+        if (ev.key === "Enter") { ev.preventDefault(); finish(true); } else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+      });
+      inp.addEventListener("click", function (ev) { ev.stopPropagation(); });
+      inp.addEventListener("blur", function () { finish(true); });
+      if (t) mid.replaceChild(inp, t); else mid.insertBefore(inp, mid.firstChild);
+      inp.focus();
+      if (inp.select) inp.select();
+    });
+    b.appendChild(r);
   }
 
   api.state = function () {
@@ -448,7 +500,7 @@
   };
   api.paint = schedulePaint;
 
-  function start() { build(); paint(); setInterval(paint, 15000); setInterval(function () { if (liveList().some(function (s) { return s.pendingSince; }) || parked.length) schedulePaint(); }, 2000); }
+  function start() { build(); paint(); if (P() && P().onChange) P().onChange(schedulePaint); setInterval(paint, 15000); setInterval(function () { if (liveList().some(function (s) { return s.pendingSince; }) || parked.length) schedulePaint(); }, 2000); }
   // app.js doesn't tell us when a chat starts: pick up the current one quickly (liveList() calls watch())
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else start();
 })(typeof window !== "undefined" ? window : globalThis);

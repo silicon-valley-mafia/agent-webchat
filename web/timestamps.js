@@ -36,20 +36,33 @@
       .replace(/^([ \t]*>[ \t]*)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gim, "$1$2");
   }
   /**
-   * The activity a rendered bubble belongs to: newest unused message from the same side whose text starts the same
-   * way (24 letters - links/Markdown further in may render differently). A bubble without text (attachments only)
-   * gets the newest unused message without text that has attachments. Returns the activity or null.
+   * The activity a rendered bubble belongs to. First the WHOLE visible text, newest unused message from the same side
+   * first: if that exact message has no server timestamp yet (still being sent) the answer is null and the next scan
+   * tries again - #193 left-over: before, "old prompt" + more text (Ctrl+Z, Reuse) borrowed the OLD prompt's time,
+   * which then stuck (data-aw-id). Then, as before, the first 24 letters (links/Markdown further in may render
+   * differently), but a prompt never takes a SHORTER message that its own text merely extends. A bubble without text
+   * (attachments only) gets the newest unused message without text that has attachments. Returns the activity or null.
    */
   function match(acts, text, fromUser, used) {
-    var k = norm(visible(text)).slice(0, 24);
-    for (var i = (acts || []).length - 1; i >= 0; i--) {
-      var a = acts[i];
-      if (!a || a.type !== "message" || !a.timestamp || (used && used[a.id])) continue;
-      var isUser = !!(a.from && a.from.role === "user");
-      if (isUser !== !!fromUser) continue;
-      var orig = a.channelData && typeof a.channelData.awOriginalText === "string" ? a.channelData.awOriginalText : a.text;
-      var ak = norm(visible(orig)).slice(0, 24);
+    var full = norm(visible(text)), k = full.slice(0, 24), i, a;
+    function side(x) {
+      return x && x.type === "message" && !(used && used[x.id]) && !!(x.from && x.from.role === "user") === !!fromUser;
+    }
+    function words(x) {
+      return norm(visible(x.channelData && typeof x.channelData.awOriginalText === "string" ? x.channelData.awOriginalText : x.text));
+    }
+    if (full.length >= 2) {
+      for (i = (acts || []).length - 1; i >= 0; i--) {
+        a = acts[i];
+        if (side(a) && words(a) === full) return a.timestamp ? a : null;
+      }
+    }
+    for (i = (acts || []).length - 1; i >= 0; i--) {
+      a = acts[i];
+      if (!side(a) || !a.timestamp) continue;
+      var all = words(a), ak = all.slice(0, 24);
       if (k.length < 2) { if (!ak && (a.attachments || []).length) return a; continue; }
+      if (fromUser && all.length < full.length && full.indexOf(all) === 0) continue; // "old" vs "old + more"
       if (ak && (ak === k || (k.length < 24 && ak.indexOf(k) === 0))) return a;
     }
     return null;

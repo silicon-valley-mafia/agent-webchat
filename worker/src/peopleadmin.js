@@ -227,7 +227,7 @@ export async function readPeopleFile(env) {
 }
 
 /** -> {commit} | {conflict:true} | {error, status} */
-async function writePeopleFile(env, raw, sha, message) {
+export async function writePeopleFile(env, raw, sha, message) {
   const w = cfgWhere(env);
   const body = { message, content: b64encode(JSON.stringify(raw, null, 2) + "\n"), branch: w.branch };
   if (sha) body.sha = sha;

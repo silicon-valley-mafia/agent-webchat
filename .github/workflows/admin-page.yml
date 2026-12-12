@@ -1,0 +1,84 @@
+name: Admin page on/off (#198)
+
+# TODO-6 #198: the web chat admin page (web/admin.html, Worker POST /admin) works only while the Worker's ADMIN_UNTIL
+# (epoch ms) is in the future.
+#   on  = deploy the Worker with ADMIN_UNTIL = now + minutes (default 15)
+#   off = deploy the Worker without it (a normal push-to-main deploy also turns it off)
+# The schedule only acts when /health says the page ran out but ADMIN_UNTIL is still set: it redeploys without it.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "on or off"
+        type: choice
+        options: ["on", "off"]
+        default: "on"
+      minutes:
+        description: "Minutes the page stays on (1-240)"
+        default: "15"
+  schedule:
+    - cron: "17,47 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-page
+  cancel-in-progress: false
+
+jobs:
+  toggle:
+    runs-on: ubuntu-latest
+    # same environment as the normal Worker deploy (main branch only)
+    environment: agent-webchat-cloudflare-worker
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Decide
+        id: d
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ inputs.action }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          set -eu
+          url="$(grep -o 'tokenEndpoint: *"[^"]*"' web/config.js | sed 's/.*"\(.*\)"/\1/; s#/token/\?$##')"
+          if [ "$EVENT" = "schedule" ]; then
+            h="$(curl -fsS "$url/health" || echo '{}')"
+            state="$(printf '%s' "$h" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j={};try{j=JSON.parse(s)}catch(e){};const a=j.adminPage||{};console.log(a.until&&!a.on?"expired":a.on?"on":"off")})')"
+            echo "admin page: $state"
+            if [ "$state" = "expired" ]; then echo "do=off" >> "$GITHUB_OUTPUT"; else echo "do=none" >> "$GITHUB_OUTPUT"; fi
+            exit 0
+          fi
+          if [ "$ACTION" = "off" ]; then echo "do=off" >> "$GITHUB_OUTPUT"; exit 0; fi
+          m="${MINUTES:-15}"
+          case "$m" in ''|*[!0-9]*) echo "minutes must be a whole number" >&2; exit 1;; esac
+          if [ "$m" -lt 1 ] || [ "$m" -gt 240 ]; then echo "minutes must be 1-240" >&2; exit 1; fi
+          until=$(( ($(date +%s) + m * 60) * 1000 ))
+          echo "do=on" >> "$GITHUB_OUTPUT"
+          echo "until=$until" >> "$GITHUB_OUTPUT"
+          echo "Admin page on until $(date -u -d @$((until / 1000)) +%FT%TZ) ($m min)"
+      - name: Turn on
+        if: steps.d.outputs.do == 'on' && env.CF_TOKEN != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy --var ADMIN_UNTIL:${{ steps.d.outputs.until }}
+      - name: Turn off
+        if: steps.d.outputs.do == 'off' && env.CF_TOKEN != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy
+      - name: Check
+        if: steps.d.outputs.do != 'none'
+        run: |
+          url="$(grep -o 'tokenEndpoint: *"[^"]*"' web/config.js | sed 's/.*"\(.*\)"/\1/; s#/token/\?$##')"
+          sleep 5
+          curl -fsS "$url/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log("adminPage:",JSON.stringify(j.adminPage))})'
+          echo "Page: https://silicon-valley-mafia.github.io/agent-webchat/admin.html"

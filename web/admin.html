@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Admin - agent web chat</title>
+  <link rel="stylesheet" href="people.css" />
+  <style>
+    section.card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+    .kv { display: flex; gap: 8px; flex-wrap: wrap; font-size: 14px; padding: 2px 0; }
+    .kv > span:first-child { min-width: 180px; color: var(--muted); }
+    td input[type="number"] { width: 7em; }
+    #left { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <!-- TODO-6 #198: web chat admin page. Worker: POST /admin (worker/src/adminpage.js). On only while the Worker's
+       ADMIN_UNTIL is in the future (workflow .github/workflows/admin-page.yml, default 15 minutes). -->
+  <header>
+    <h1>🛠 Admin</h1>
+    <span class="muted" id="left"></span>
+    <a href="./" class="back">← Back to the chat</a>
+  </header>
+  <main>
+    <section id="signin" hidden>
+      <p>Your chat access code (owner, or a person allowed to use this page). It stays in this browser only.</p>
+      <form id="signinform"><input id="code" type="password" autocomplete="current-password" placeholder="Access code" required /> <button type="submit">Open</button></form>
+    </section>
+    <div id="msg" role="status" hidden></div>
+    <div id="body" hidden>
+      <section class="card">
+        <h2>Status</h2>
+        <div id="status"></div>
+        <div class="bar"><button type="button" id="reload">↻ Reload</button> <a href="people.html">👥 People page</a></div>
+      </section>
+      <section class="card">
+        <h2>Idle chats end after (#195)</h2>
+        <p class="muted">Hours without a message; <b>0 = never</b>; empty = use the next level. The most specific wins: <b>person &gt; agent &gt; everyone</b>. The owner never expires unless the owner's own row sets hours. Saved in config/people.json (takes effect within about a minute).</p>
+        <table>
+          <thead><tr><th>Who</th><th>Hours</th><th>Now applies</th><th></th></tr></thead>
+          <tbody id="idlerows"></tbody>
+        </table>
+      </section>
+      <section class="card" id="adminsec">
+        <h2>Who may open this page</h2>
+        <p class="muted" id="whotext"></p>
+        <table>
+          <thead><tr><th>Person</th><th>May open the admin page</th></tr></thead>
+          <tbody id="adminrows"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+  <script src="config.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

@@ -19,7 +19,7 @@
  */
 import { identify, rateLimited, json, people as secretPeople } from "./index.js";
 import { configOn, normalizeConfig, _resetConfigCache } from "./config.js";
-import { readPeopleFile, writePeopleFile } from "./peopleadmin.js";
+import { readPeopleFile, writePeopleFile, retryPause } from "./peopleadmin.js";
 import { normHours } from "./idle.js";
 
 const SLUG_RE = /^[a-z0-9-]{1,24}$/;
@@ -90,6 +90,11 @@ export function applyAdminChange(raw0, ch) {
   return { error: "bad_op" };
 }
 
+/** The owner's slug (the secret person whose code is ACCESS_CODE), "" if none. */
+export function ownerSlugOf(env) {
+  return ((secretPeople(env).find((p) => p.code === env.ACCESS_CODE) || {}).slug || "").toLowerCase();
+}
+
 /** Pure: what the page shows. */
 export function adminView(raw, env, registry) {
   const cfg = normalizeConfig(isObj(raw) ? raw : {});
@@ -116,6 +121,7 @@ export function adminView(raw, env, registry) {
 /** Read, apply, write (3 tries on a parallel change). */
 async function changeConfig(env, ch, message) {
   for (let i = 0; i < 3; i++) {
+    await retryPause(i, env);
     const cur = await readPeopleFile(env);
     if (cur.error) return cur;
     const a = applyAdminChange(cur.raw, ch);
@@ -161,6 +167,9 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
     return json({ ...adminView(cur.raw, env, registry), until: win.until, you: { name: person.name, role } }, 200, origin);
   }
   if (body.op === "setIdle") {
+    // a delegated admin (adminPage: true) must not change the owner's own entry (e.g. make the owner's chats expire)
+    if (role !== "owner" && body.scope === "person" && String(body.id || "").toLowerCase() === ownerSlugOf(env))
+      return json({ error: "owner_only" }, 403, origin);
     const label = body.scope === "global" ? "global" : body.scope + " " + String(body.id || "");
     const r = await changeConfig(env, { op: "setIdle", scope: body.scope, id: body.id, hours: body.hours },
       "admin: idle expiry " + label + " = " + (body.hours === null || body.hours === undefined || body.hours === "" ? "default" : body.hours + " h") + " (admin page, by " + by + ")");

@@ -248,9 +248,18 @@ export async function writePeopleFile(env, raw, sha, message) {
   return { error: "config_not_writable", status: 403, tried };
 }
 
+/** Pause before retry i (0 = none): 400 ms, 800 ms ... (RETRY_WAIT_MS changes the step; 0 in tests). GitHub can
+ * answer a re-read right after a conflicting write with the OLD sha, so an instant retry often conflicts again. */
+export function retryPause(i, env) {
+  const step = Number((env && env.RETRY_WAIT_MS) ?? 400);
+  const ms = i > 0 && Number.isFinite(step) && step > 0 ? Math.min(step * i, 5000) : 0;
+  return ms ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve();
+}
+
 /** Read, apply, write; on a conflict re-read and apply again (max 3 tries). */
 export async function changePeople(env, change, ctx, message) {
   for (let i = 0; i < 3; i++) {
+    await retryPause(i, env);
     const cur = await readPeopleFile(env);
     if (cur.error) return cur;
     const a = applyChange(cur.raw, change, ctx);

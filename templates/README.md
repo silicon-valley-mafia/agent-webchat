@@ -1,5 +1,7 @@
 # UI templates (not published)
 
+> Last reviewed: 2026-12-12 (full re-check against the live system).
+
 Preview pages tried on 2026-11-27 (PR #14) and kept here for later. Only `web/` is deployed to GitHub Pages,
 so nothing in this folder is live. To try one again, copy its folder back to `web/<name>/` (the pages load
 `../config.js` and, for v2, `../app.js` etc. from the main page).

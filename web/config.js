@@ -61,6 +61,7 @@ window.AGENT_WEBCHAT_CONFIG = {
   otherDevices: true,         // web/sessions.js History tick-box + web/rail.js "Other devices" sidebar section (#33 step 3, #147); off until ticked; false = hide both
   syncPrefs: true,           // web/prefs.js (#194): the other-devices tick-box + chat names follow the access code to every device (kept by the Worker, POST /prefs); false = per browser as before
   renameChats: true,         // web/rail.js (#196): ✎ Rename next to each chat in the ☰ Chats list; false = hide it
+  chatGroups: true,          // web/rail.js (#197): 📁 put chats in groups in the ☰ Chats list (groups + collapsed ones follow the access code); false = hide it
   idleExpiry: true,          // web/idle.js (#195): end open chats idle longer than the limit the Worker sends (config repo idleExpireHours; 0 = never); false = the page never ends them
   copyPrompt: true,           // web/copyprompt.js - Copy / Reuse under the messages you send (TODO #50)
   starterPrompts: true,       // web/starters.js - prompt chips on an empty chat, for agents with "starters" (TODO #45)

@@ -164,6 +164,18 @@ test("#198 POST /admin: get, setIdle writes people.json (one commit), setAdminPa
   assert.equal(r.j.error, "owner_only");
   r = await call("ravi-code", { op: "setIdle", scope: "agent", id: "github", hours: 3 }, adm);
   assert.equal(r.status, 200, "admins may change the idle levels");
+  // bug hunt 2026-12-13: a delegated admin may not touch the owner's own entry (any case of the slug)
+  const before = puts.length;
+  for (const id of ["deepesh", "DEEPESH"]) {
+    r = await call("ravi-code", { op: "setIdle", scope: "person", id, hours: 0.01 }, adm);
+    assert.equal(r.status, 403, id);
+    assert.equal(r.j.error, "owner_only");
+  }
+  assert.equal(puts.length, before, "nothing written");
+  r = await call("ravi-code", { op: "setIdle", scope: "person", id: "ravi", hours: 5 }, adm);
+  assert.equal(r.status, 200, "own / other people's entries stay allowed");
+  r = await call("owner-code", { op: "setIdle", scope: "person", id: "deepesh", hours: 48 }, adm);
+  assert.equal(r.status, 200, "the owner may set the owner's own entry");
 });
 
 test("#198 /health reports the page window; CORS preflight; web/admin.js helpers; workflow", async () => {
@@ -202,4 +214,18 @@ test("#198 POST /admin: a parallel change of people.json is re-read and kept", a
   const f = JSON.parse(file.text);
   assert.equal(f.idleExpireHours, 8);
   assert.equal(f.agents.coach.idleExpireHours, 1, "the other change is kept");
+});
+
+test("bug hunt 2026-12-13: retryPause waits 0 / step*i (capped), RETRY_WAIT_MS 0 = never", async () => {
+  const { retryPause } = await import("../src/peopleadmin.js");
+  let t0 = Date.now();
+  await retryPause(0, {});
+  assert.ok(Date.now() - t0 < 50, "first try: no wait");
+  t0 = Date.now();
+  await retryPause(2, { RETRY_WAIT_MS: "30" });
+  const d = Date.now() - t0;
+  assert.ok(d >= 55 && d < 400, "retry 2 waits ~60 ms, got " + d);
+  t0 = Date.now();
+  await retryPause(3, { RETRY_WAIT_MS: "0" });
+  assert.ok(Date.now() - t0 < 50, "0 = no wait");
 });

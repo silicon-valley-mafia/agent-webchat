@@ -17,6 +17,7 @@
  * keeps everything per browser as before.
  */
 import { identify, rateLimited, json, ghHeaders, contentsUrl, b64utf8, CONV_RE } from "./index.js";
+import { retryPause } from "./peopleadmin.js";
 
 export const PREFS_TITLE_MAX = 80; // characters per chat name
 export const PREFS_TITLES_MAX = 300; // names kept per person (oldest dropped first)
@@ -153,6 +154,7 @@ export async function readPrefs(env, slug) {
 /** Read, merge, write with the sha; retried on a parallel change. -> {prefs, updatedAt} or {error}. */
 export async function savePrefs(env, slug, patch, now = Date.now()) {
   for (let i = 0; i < TRIES; i++) {
+    await retryPause(i, env);
     const cur = await readPrefs(env, slug);
     if (cur.error) return cur;
     const prefs = mergePrefs(cur.prefs, patch);

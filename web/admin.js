@@ -1,5 +1,7 @@
 /* agent-webchat TODO-6 #198: 🛠 Admin page (web/admin.html). Talks to the Worker's POST /admin
  * (worker/src/adminpage.js) and GET /health. Shows: time left, status, idle-expiry levels (#195), who may open the page.
+ * TODO-6 #199: tabs #status / #people / #idle / #access. The People tab is web/people.js (POST /people) and works while
+ * the admin window is off; the other tabs then show why they are empty instead of hiding the whole page.
  * The code comes from this browser's saved chat code (localStorage agentAccessCode) or is typed here once.
  * Console: AgentAdmin.state(). */
 (function (root) {
@@ -7,7 +9,7 @@
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
   var base = cfg.tokenEndpoint && cfg.tokenEndpoint.indexOf("REPLACE_WITH") !== 0 ? cfg.tokenEndpoint.replace(/\/token\/?$/, "") : "";
   var doc = root.document;
-  var st = { code: "", data: null, until: null, health: null };
+  var st = { code: "", data: null, until: null, health: null, adminErr: "" };
   var api = {};
 
   // ---------- pure helpers (worker/test/admin198.test.js) ----------
@@ -46,11 +48,31 @@
     rate_limited: "Too many requests - wait a minute.", origin_not_allowed: "This page's address is not in the Worker's ALLOWED_ORIGINS."
   };
   api.why = function (j) { j = j || {}; return WHY[j.error] || j.error || "Something went wrong"; };
+  var TABS = ["status", "people", "idle", "access"];
+  /** "#idle" -> "idle"; anything unknown -> "status". */
+  api.tab = function (hash) { var t = String(hash || "").replace(/^#/, "").toLowerCase(); return TABS.indexOf(t) >= 0 ? t : "status"; };
+  /** /health quota -> "logs 7998 of 8000 left · artifacts 8000 of 8000 left" (was raw JSON). */
+  api.quotaText = function (q) {
+    if (!q || typeof q !== "object") return "-";
+    var out = [];
+    Object.keys(q).forEach(function (k) {
+      var v = q[k] || {};
+      out.push(k + " " + (typeof v.remaining === "number" ? v.remaining + (typeof v.limit === "number" ? " of " + v.limit : "") + " left" : (v.error || "?")));
+    });
+    return out.join(" · ") || "-";
+  };
+  /** Idle-table filter: every word must be in the label (case-insensitive). */
+  api.matches = function (label, find) {
+    var l = String(label || "").toLowerCase();
+    return String(find || "").toLowerCase().split(/\s+/).filter(Boolean).every(function (w) { return l.indexOf(w) >= 0; });
+  };
   root.AgentAdmin = api;
+  /** The code this page signed in with (web/people.js uses it too, so one sign-in opens every tab). */
+  api.code = function () { return st.code; };
   if (!doc || !doc.getElementById || !doc.getElementById("idlerows")) return;
 
   var $ = function (id) { return doc.getElementById(id); };
-  function say(text, kind) { var m = $("msg"); m.textContent = text; m.className = kind || ""; m.hidden = !text; }
+  function say(text, kind) { var m = $("amsg"); m.textContent = text; m.className = kind || ""; m.hidden = !text; }
   function code() {
     if (st.code) return st.code;
     try { return root.localStorage.getItem("agentAccessCode") || ""; } catch (e) { return ""; }
@@ -73,11 +95,37 @@
     box.appendChild(kv("Config repo", h.config || "-"));
     box.appendChild(kv("Error log", h.errorLog || "-"));
     if (h.apps) box.appendChild(kv("GitHub Apps", "logs " + h.apps.logs + " · ops " + h.apps.ops));
-    if (h.quota) box.appendChild(kv("GitHub requests left", JSON.stringify(h.quota)));
+    if (h.quota) box.appendChild(kv("GitHub requests left", api.quotaText(h.quota)));
     if (h.repos && h.repos.logsSize) box.appendChild(kv("Logs repo", (h.repos.logsSize.mb == null ? "?" : h.repos.logsSize.mb + " MB") + " · " + (h.repos.logsSize.level || "")));
+    if (st.adminErr) box.appendChild(kv("Admin window", "off"));
+  }
+  function showTab() {
+    var t = api.tab(root.location.hash);
+    [].forEach.call(doc.querySelectorAll("[data-panel]"), function (p) { p.hidden = p.getAttribute("data-panel") !== t; });
+    [].forEach.call(doc.querySelectorAll("nav.tabs a"), function (a) {
+      if (a.getAttribute("data-tab") === t) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    var off = $("adminoff");
+    off.textContent = st.adminErr ? api.why({ error: st.adminErr }) + (t === "status" ? "" : " The People tab still works.") : "";
+    off.hidden = !st.adminErr || t === "people";
+  }
+  function group(tb, text) { var tr = el("tr", null, "group"), td = el("td", text); td.colSpan = 4; tr.appendChild(td); tb.appendChild(tr); return tr; }
+  function filterIdle() {
+    var find = $("idlefind").value, head = null, shown = 0;
+    [].forEach.call($("idlerows").children, function (tr) {
+      if (tr.className === "group") {
+        if (head) head.hidden = !shown;
+        head = tr; shown = 0;
+        return;
+      }
+      tr.hidden = !api.matches(tr.getAttribute("data-label"), find);
+      if (!tr.hidden) shown++;
+    });
+    if (head) head.hidden = !shown;
   }
   function idleRow(tb, label, scope, id, hours, levels, isOwner) {
     var tr = el("tr");
+    tr.setAttribute("data-label", label);
     tr.appendChild(el("td", label));
     var td = el("td"), inp = el("input");
     inp.type = "number"; inp.min = "0"; inp.max = "8760"; inp.step = "any";
@@ -111,9 +159,13 @@
     paintStatus();
     var tb = $("idlerows"), levels = { global: d.idle.global, envDefault: d.idle.envDefault };
     tb.innerHTML = "";
+    group(tb, "Everyone");
     idleRow(tb, "Everyone (global)", "global", "", d.idle.global, levels, false);
+    group(tb, "Agents (" + d.idle.agents.length + ")");
     d.idle.agents.forEach(function (a) { idleRow(tb, "Agent: " + a.name, "agent", a.id, a.hours, levels, false); });
+    group(tb, "People (" + d.idle.people.length + ")");
     d.idle.people.forEach(function (p) { idleRow(tb, "Person: " + p.name + (p.owner ? " (owner)" : ""), "person", p.slug, p.hours, levels, p.owner); });
+    filterIdle();
     $("whotext").textContent = d.who === "admins"
       ? "ADMIN_PAGE_WHO = admins: the owner and the people ticked below. Normal codes never open it."
       : d.who === "owner" ? "ADMIN_PAGE_WHO = owner: only the owner code opens this page. Ticks below count once it is set to admins (wrangler.toml)." : "ADMIN_PAGE_WHO = off.";
@@ -138,34 +190,52 @@
       tr.appendChild(td);
       ar.appendChild(tr);
     });
-    if (!ar.children.length) ar.appendChild(el("tr")).appendChild(el("td", "No people in config/people.json yet (add them on the People page)."));
+    if (!ar.children.length) ar.appendChild(el("tr")).appendChild(el("td", "No people in config/people.json yet (add them on the 👥 People tab)."));
   }
+  function clearAdmin() { $("idlerows").innerHTML = ""; $("adminrows").innerHTML = ""; $("whotext").textContent = ""; }
   function load() {
-    if (!code()) { $("signin").hidden = false; return Promise.resolve(); }
+    if (!code()) { $("asignin").hidden = false; return Promise.resolve(); }
     var h = base ? root.fetch(base + "/health?quota=1&repos=1").then(function (r) { return r.json(); }).catch(function () { return { ok: false }; }) : Promise.resolve({});
     return Promise.all([call({ op: "get" }), h]).then(function (x) {
       var j = x[0];
       st.health = x[1];
-      if (j.error) {
+      if (j.error === "bad_access_code") {
         $("body").hidden = true;
         say(api.why(j), "bad");
-        if (j.error === "bad_access_code" || j.error === "not_admin") $("signin").hidden = false;
+        $("asignin").hidden = false;
         return;
       }
+      $("asignin").hidden = true;
+      $("body").hidden = false;
+      if (j.error) {
+        // Admin window off / not an admin: Status (health) and People still work; the other tabs say why they are empty.
+        st.data = null; st.until = null; st.adminErr = j.error;
+        clearAdmin();
+        paintStatus();
+        showTab();
+        return;
+      }
+      say("");
+      st.adminErr = "";
       st.data = j;
       st.until = j.until;
-      $("signin").hidden = true;
-      $("body").hidden = false;
       paint();
+      showTab();
     });
   }
-  api.state = function () { return { until: st.until, data: st.data, health: st.health }; };
-  $("signinform").addEventListener("submit", function (e) { e.preventDefault(); st.code = $("code").value.trim(); say(""); load(); });
-  $("reload").addEventListener("click", function () { say(""); load(); });
+  api.state = function () { return { until: st.until, data: st.data, health: st.health, tab: api.tab(root.location.hash), adminErr: st.adminErr }; };
+  $("asigninform").addEventListener("submit", function (e) {
+    e.preventDefault(); st.code = $("acode").value.trim(); say(""); load();
+    if (root.AgentPeople && root.AgentPeople.reload) root.AgentPeople.reload();
+  });
+  $("areload").addEventListener("click", function () { say(""); load(); });
+  $("idlefind").addEventListener("input", filterIdle);
+  root.addEventListener("hashchange", showTab);
+  showTab();
   setInterval(function () {
     var t = api.left(st.until);
     $("left").textContent = t;
-    if (t === "ended" && !$("body").hidden) { $("body").hidden = true; say(WHY.admin_page_off, "bad"); }
+    if (t === "ended" && !st.adminErr) { st.adminErr = "admin_page_off"; st.until = null; clearAdmin(); paintStatus(); showTab(); }
   }, 1000);
   load();
 })(typeof window !== "undefined" ? window : globalThis);

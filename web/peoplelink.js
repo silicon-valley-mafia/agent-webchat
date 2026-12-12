@@ -1,6 +1,6 @@
 /* agent-webchat TODO-6 #191: "👥 People" button in the chat header for the OWNER code only (the Worker refuses
  * everyone else anyway). Opens people.html - add / edit / remove web chat users. role.js tells the role after the
- * first /token or /resume answer, so the button appears a moment after sign-in. Off: peopleButton: false in config.js. */
+ * (#199: opens the People tab of admin.html.) First /token or /resume answer, so the button appears a moment after sign-in. Off: peopleButton: false in config.js. */
 (function (root) {
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
   var doc = root.document;
@@ -17,7 +17,7 @@
       btn.type = "button";
       btn.textContent = "👥 People";
       btn.title = "Add, edit or remove people who can use this chat (owner only)";
-      btn.addEventListener("click", function () { root.location.href = "people.html"; });
+      btn.addEventListener("click", function () { root.location.href = "admin.html#people"; });
       right.appendChild(btn);
     }
     if (btn) btn.hidden = !owner;

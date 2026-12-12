@@ -44,3 +44,5 @@ html[data-rail="open"] body { padding-left: 264px; box-sizing: border-box; }
 .railrow:hover .railren, .railrow:focus-within .railren { visibility: visible; }
 @media (hover: none) { .railren { visibility: visible; } }
 .railname { font: inherit; font-size: 13px; width: 100%; min-width: 0; box-sizing: border-box; padding: 2px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg, #fff); color: var(--text); }
+.railgroup { display: block; width: 100%; text-align: left; background: transparent; border: 0; cursor: pointer; font: inherit; color: inherit; } /* #197 */
+.railgroup:hover, .railgroup:focus-visible { background: var(--chip); }

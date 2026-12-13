@@ -171,3 +171,16 @@ test("uploadArtifact: parts as base64 JSON, retries conflicts, then a manifest w
   assert.deepEqual(man.parts.map((p) => p.bytes), [1000, 1000, 500]);
   assert.equal(man.parts[2].sha256, crypto.createHash("sha256").update(data.subarray(2000)).digest("hex"));
 });
+
+test("bug hunt 18: a long non-Latin file name still gives zip parts within the per-message limit", async () => {
+  const name = "報告書".repeat(70) + ".bin"; // 214 characters, 634 UTF-8 bytes
+  const data = rand(Math.floor(2.5 * MiB));
+  const p = await F.planDelivery(file(data, name), lim);
+  assert.equal(p.mode, "parts");
+  const pieces = [];
+  for (const it of p.items) {
+    assert.ok(it.blob.size <= lim.maxBytes, `part ${it.name.slice(-14)} is ${it.blob.size} > ${lim.maxBytes}`);
+    pieces.push(readZip(await blobBytes(it.blob))[0].data);
+  }
+  assert.deepEqual(new Uint8Array(Buffer.concat(pieces)), data);
+});

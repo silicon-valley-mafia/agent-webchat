@@ -25,6 +25,9 @@
     #lookrows input[type="color"] { width: 3em; padding: 2px; vertical-align: middle; }
     #lookrows .sw { display: inline-block; width: 4px; height: 1.4em; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
     #lookrows tr.changed td:first-child { font-weight: 700; }
+    [data-panel="settings"] textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 13px; margin: 6px 0; }
+    [data-panel="settings"] input[type="number"] { width: 7em; }
+    [data-panel="settings"] label { display: block; margin: 6px 0; }
   </style>
 </head>
 <body>
@@ -49,6 +52,7 @@
         <a href="#people" data-tab="people">👥 People &amp; agents</a>
         <a href="#agents" data-tab="agents">🎨 Agent looks</a>
         <a href="#idle" data-tab="idle">⏳ Idle chats</a>
+        <a href="#settings" data-tab="settings">⚙️ Settings</a>
         <a href="#access" data-tab="access">🔐 Admin access</a>
       </nav>
       <div id="adminoff" hidden></div>
@@ -129,6 +133,24 @@
             <thead><tr><th>Who</th><th>Hours</th><th>Now applies</th><th></th></tr></thead>
             <tbody id="idlerows"></tbody>
           </table>
+        </section>
+      </div>
+
+      <div data-panel="settings" hidden>
+        <section class="card">
+          <h2>Per person (#201)</h2>
+          <p class="muted">📄 Insert-file folders and the session header of every person, the owner too. Saved in config/people.json (people.&lt;slug&gt;.files / .header; works within about a minute, reload the chat to see it). <span id="setnote"></span></p>
+          <div id="setpeople"></div>
+        </section>
+        <section class="card">
+          <h2>Shared</h2>
+          <div id="setshared"></div>
+        </section>
+        <section class="card">
+          <h2>🧾 The whole file as text (advanced)</h2>
+          <p class="muted">Everything in config/people.json, for keys the forms above don't cover. Access-code hashes show as "(hidden)" and are kept when saved. Saving is refused if the file changed since you pressed Load. Every save is one commit, so GitHub keeps the old versions.</p>
+          <div class="bar"><button type="button" id="rawload">Load</button> <button type="button" id="rawsave" class="primary" disabled>Save</button> <span id="rawcheck" class="muted"></span></div>
+          <textarea id="rawtext" rows="24" spellcheck="false" hidden></textarea>
         </section>
       </div>
 

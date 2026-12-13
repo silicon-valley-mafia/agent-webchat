@@ -154,7 +154,7 @@
     $("fnewcode").checked = false;
     $("fnewcodewrap").hidden = !p;
     $("fother").hidden = !(p && p.other && p.other.length);
-    $("fother").textContent = p && p.other && p.other.length ? "Kept as they are (edit in the config file): " + p.other.join(", ") : "";
+    $("fother").textContent = p && p.other && p.other.length ? "Kept as they are (⚙️ Settings tab): " + p.other.join(", ") : "";
     $("fsave").textContent = p ? "Save" : "Add and make a code";
     $("edit").hidden = false;
     $("list").hidden = true;

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import worker from "../src/main.js";
 import { _resetRateLimiter } from "../src/index.js";
 import { errorEntry, writeErrorEntry, errorLogOn, recordError, _resetErrorLog, ERROR_LOG_MAX_PER_MIN, ERROR_LOG_BAD_CODE_PER_MIN, ERROR_LOG_MAX_PER_DAY } from "../src/errorlog.js";
+import "./rev1a.test.js"; // agent review batch A (W7, W10, W21, W24a, W26)
 
 const ORIGIN = "https://silicon-valley-mafia.github.io";
 const env = { ALLOWED_ORIGINS: ORIGIN, DIRECTLINE_SECRET: "s", ACCESS_CODE: "owner-code", OWNER_NAME: "Deepesh", LOG_REPO: "o/logs", LOG_REPO_TOKEN: "t", RATE_LIMIT_PER_MIN: "100", API_RATE_LIMIT_PER_MIN: "100" };

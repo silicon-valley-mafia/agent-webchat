@@ -770,7 +770,7 @@ export default {
       );
     }
     const route = ROUTES[url.pathname];
-    if (!route) return json({ error: "not_found" }, 404, null);
+    if (!route) return json({ error: "unknown_route" }, 404, null); // agent review W21: errorlog skips this word
     if (!originOk) return json({ error: "origin_not_allowed" }, 403, null);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);

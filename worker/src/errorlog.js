@@ -19,7 +19,7 @@ import { createOnly, localParts } from "./index.js";
 export const ERROR_LOG_MAX_PER_MIN = 20;
 export const ERROR_LOG_BAD_CODE_PER_MIN = 3;
 export const ERROR_LOG_MAX_PER_DAY = 300;
-const SKIP_KINDS = new Set(["origin_not_allowed", "method_not_allowed", "rate_limited"]);
+const SKIP_KINDS = new Set(["origin_not_allowed", "method_not_allowed", "rate_limited", "unknown_route"]); // W21: bots probing paths
 let win = { start: 0, n: 0, bad: 0 };
 let day = { key: "", n: 0 };
 export function _resetErrorLog() { win = { start: 0, n: 0, bad: 0 }; day = { key: "", n: 0 }; }

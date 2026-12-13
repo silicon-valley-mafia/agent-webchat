@@ -29,6 +29,10 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    # agent review W24 (2026-12-13): one deploy at a time; a newer one waits instead of racing secrets / deploy
+    concurrency:
+      group: worker-deploy
+      cancel-in-progress: false
     # Secrets live in this environment (Settings > Environments), which only the main branch may use, so workflows on
     # other branches cannot read them. Without this line the job would only see repository secrets.
     environment: agent-webchat-cloudflare-worker
@@ -53,7 +57,7 @@ jobs:
         run: echo "CLOUDFLARE_API_TOKEN secret not set - skipping deploy (deploy manually with wrangler, see README)."
       - name: Deploy to Cloudflare Workers
         if: env.CF_TOKEN != ''
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3 (pinned, agent review W26 2026-12-13)
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -72,7 +76,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           LOG_REPO_TOKEN: ${{ secrets.LOG_REPO_TOKEN }}
-        run: printf '%s' "$LOG_REPO_TOKEN" | npx --yes wrangler@3 secret put LOG_REPO_TOKEN
+        run: printf '%s' "$LOG_REPO_TOKEN" | npx --yes wrangler@3.90.0 secret put LOG_REPO_TOKEN
       - name: Set per-person access codes
         if: env.CF_TOKEN != '' && env.HAS_ACCESS_CODES == 'true'
         working-directory: worker
@@ -82,7 +86,7 @@ jobs:
           ACCESS_CODES: ${{ secrets.ACCESS_CODES }}
         run: |
           printf '%s' "$ACCESS_CODES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const o=JSON.parse(s);if(!o||typeof o!=="object"||Array.isArray(o))throw 0;console.log("ACCESS_CODES OK: "+Object.keys(o).length+" people")}catch(e){console.error("ACCESS_CODES is not a JSON object like {\"code\":\"Name\"}");process.exit(1)}})'
-          printf '%s' "$ACCESS_CODES" | npx --yes wrangler@3 secret put ACCESS_CODES
+          printf '%s' "$ACCESS_CODES" | npx --yes wrangler@3.90.0 secret put ACCESS_CODES
       - name: Set extra agents (TODO #20)
         if: env.CF_TOKEN != '' && env.HAS_AGENTS == 'true'
         working-directory: worker
@@ -92,7 +96,7 @@ jobs:
           AGENTS: ${{ secrets.AGENTS }}
         run: |
           printf '%s' "$AGENTS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const o=JSON.parse(s);if(!o||typeof o!=="object"||Array.isArray(o))throw 0;const ids=Object.keys(o);const nums={};for(const id of ids){if(!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id))throw "bad id "+id;const v=o[id];if(!v||!(v.secret||v.secretName))throw "agent "+id+" has no secret";if(v.num!==undefined){const n=Number(v.num);if(!Number.isInteger(n)||n<1||n>999)throw "agent "+id+": num must be 1-999";if(nums[n])throw "agents "+nums[n]+" and "+id+" share log folder num "+n;nums[n]=id}else console.log("note: agent "+id+" has no num - it gets the lowest free log folder; set num so it never shifts")}console.log("AGENTS OK: "+ids.map(i=>i+(o[i].num?" (logs/"+o[i].num+"/)":"")).join(", "))}catch(e){console.error("AGENTS must be JSON like {\"coach\":{\"name\":\"VLSI Coach\",\"num\":2,\"secret\":\"...\"}}: "+(typeof e==="string"?e:"not a JSON object"));process.exit(1)}})'
-          printf '%s' "$AGENTS" | npx --yes wrangler@3 secret put AGENTS
+          printf '%s' "$AGENTS" | npx --yes wrangler@3.90.0 secret put AGENTS
       - name: Set separate artifact-repo token
         if: env.CF_TOKEN != '' && env.HAS_ARTIFACT_TOKEN == 'true'
         working-directory: worker
@@ -100,7 +104,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ARTIFACT_REPO_TOKEN: ${{ secrets.ARTIFACT_REPO_TOKEN }}
-        run: printf '%s' "$ARTIFACT_REPO_TOKEN" | npx --yes wrangler@3 secret put ARTIFACT_REPO_TOKEN
+        run: printf '%s' "$ARTIFACT_REPO_TOKEN" | npx --yes wrangler@3.90.0 secret put ARTIFACT_REPO_TOKEN
       - name: Set conversation ownership pepper (TODO #49)
         if: env.CF_TOKEN != '' && env.HAS_OWNER_PEPPER == 'true'
         working-directory: worker
@@ -110,7 +114,7 @@ jobs:
           OWNER_PEPPER: ${{ secrets.OWNER_PEPPER }}
         run: |
           if [ "${#OWNER_PEPPER}" -lt 32 ]; then echo "OWNER_PEPPER must be at least 32 characters (e.g. openssl rand -hex 32)" >&2; exit 1; fi
-          printf '%s' "$OWNER_PEPPER" | npx --yes wrangler@3 secret put OWNER_PEPPER
+          printf '%s' "$OWNER_PEPPER" | npx --yes wrangler@3.90.0 secret put OWNER_PEPPER
       - name: Set identity header signing key (TODO #62, optional - else derived from OWNER_PEPPER)
         if: env.CF_TOKEN != '' && env.HAS_IDENTITY_KEY == 'true'
         working-directory: worker
@@ -120,7 +124,7 @@ jobs:
           IDENTITY_KEY: ${{ secrets.IDENTITY_KEY }}
         run: |
           if [ "${#IDENTITY_KEY}" -lt 32 ]; then echo "IDENTITY_KEY must be at least 32 characters (e.g. openssl rand -hex 32)" >&2; exit 1; fi
-          printf '%s' "$IDENTITY_KEY" | npx --yes wrangler@3 secret put IDENTITY_KEY
+          printf '%s' "$IDENTITY_KEY" | npx --yes wrangler@3.90.0 secret put IDENTITY_KEY
       - name: Set Insert file read-only token (TODO #37a)
         if: env.CF_TOKEN != '' && env.HAS_FILE_TOKEN == 'true'
         working-directory: worker
@@ -128,7 +132,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FILE_READ_TOKEN: ${{ secrets.FILE_READ_TOKEN }}
-        run: printf '%s' "$FILE_READ_TOKEN" | npx --yes wrangler@3 secret put FILE_READ_TOKEN
+        run: printf '%s' "$FILE_READ_TOKEN" | npx --yes wrangler@3.90.0 secret put FILE_READ_TOKEN
       - name: Set agent system PAT (TODO #51 config repo + 📄 File reads)
         if: env.CF_TOKEN != '' && env.HAS_SYSTEM_PAT == 'true'
         working-directory: worker
@@ -136,7 +140,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AGENT_SYSTEM_PAT: ${{ secrets.AGENT_SYSTEM_PAT }}
-        run: printf '%s' "$AGENT_SYSTEM_PAT" | npx --yes wrangler@3 secret put AGENT_SYSTEM_PAT
+        run: printf '%s' "$AGENT_SYSTEM_PAT" | npx --yes wrangler@3.90.0 secret put AGENT_SYSTEM_PAT
       - name: Set People page write token (TODO-6 #191, optional - else the ops App / config token is tried)
         if: env.CF_TOKEN != '' && env.HAS_PEOPLE_TOKEN == 'true'
         working-directory: worker
@@ -144,7 +148,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PEOPLE_WRITE_TOKEN: ${{ secrets.PEOPLE_WRITE_TOKEN }}
-        run: printf '%s' "$PEOPLE_WRITE_TOKEN" | npx --yes wrangler@3 secret put PEOPLE_WRITE_TOKEN
+        run: printf '%s' "$PEOPLE_WRITE_TOKEN" | npx --yes wrangler@3.90.0 secret put PEOPLE_WRITE_TOKEN
       - name: Set named agent secrets (TODO #53, config repo "secretName")
         if: env.CF_TOKEN != '' && env.HAS_AGENT_SECRETS == 'true'
         working-directory: worker
@@ -154,7 +158,7 @@ jobs:
           AGENT_SECRETS: ${{ secrets.AGENT_SECRETS }}
         run: |
           printf '%s' "$AGENT_SECRETS" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const o=JSON.parse(s);if(!o||typeof o!=="object"||Array.isArray(o))throw 0;const k=Object.keys(o);for(const n of k){if(!/^[A-Z][A-Z0-9_]{0,63}$/.test(n))throw "bad name "+n;if(typeof o[n]!=="string"||!o[n])throw n+" is empty"}console.log("AGENT_SECRETS OK: "+k.length+" named secrets ("+k.join(", ")+")")}catch(e){console.error("AGENT_SECRETS must be JSON like {\"DL_SPARK\":\"<Direct Line secret>\"}: "+(typeof e==="string"?e:"not a JSON object"));process.exit(1)}})'
-          printf '%s' "$AGENT_SECRETS" | npx --yes wrangler@3 secret put AGENT_SECRETS
+          printf '%s' "$AGENT_SECRETS" | npx --yes wrangler@3.90.0 secret put AGENT_SECRETS
       - name: Set the web chat's own GitHub Apps (TODO-6 #148)
         if: env.CF_TOKEN != '' && env.HAS_APPS == 'true'
         working-directory: worker
@@ -172,8 +176,8 @@ jobs:
             if [ -z "$key" ]; then echo "$app App: off (no ${app}_APP_KEY)"; continue; fi
             if ! printf '%s' "$id" | grep -Eq '^[0-9]{1,12}$'; then echo "${app}_APP_ID must be the App's number (App settings > General > App ID)" >&2; exit 1; fi
             if ! printf '%s' "$key" | grep -q 'PRIVATE KEY-----'; then echo "${app}_APP_KEY must be the whole .pem file (BEGIN ... PRIVATE KEY)" >&2; exit 1; fi
-            printf '%s' "$id" | npx --yes wrangler@3 secret put "${app}_APP_ID"
-            printf '%s' "$key" | npx --yes wrangler@3 secret put "${app}_APP_KEY"
+            printf '%s' "$id" | npx --yes wrangler@3.90.0 secret put "${app}_APP_ID"
+            printf '%s' "$key" | npx --yes wrangler@3.90.0 secret put "${app}_APP_KEY"
             echo "$app App: set"
           done
       - name: Set owner's Insert file allow-list (TODO #37a)
@@ -185,7 +189,7 @@ jobs:
           OWNER_FILES: ${{ secrets.OWNER_FILES }}
         run: |
           printf '%s' "$OWNER_FILES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);if(!Array.isArray(a)||!a.every(x=>typeof x==="string"&&x.split("/").filter(Boolean).length>=2&&!x.includes("..")))throw 0;console.log("OWNER_FILES OK: "+a.length+" allowed folders")}catch(e){console.error("OWNER_FILES must be a JSON array like [\"owner/repo/docs/\", \"owner/other-repo/\"]");process.exit(1)}})'
-          printf '%s' "$OWNER_FILES" | npx --yes wrangler@3 secret put OWNER_FILES
+          printf '%s' "$OWNER_FILES" | npx --yes wrangler@3.90.0 secret put OWNER_FILES
       - name: Optional features status
         if: env.CF_TOKEN != ''
         run: |

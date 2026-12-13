@@ -504,6 +504,7 @@ async function handleToken(env, origin, person) {
     domain: domain + "/v3/directline",
     name: person.name,
     admin: person.admin,
+    serverNow: Date.now(), // W16: the page compares Direct Line timestamps on this clock
   };
   // TODO #49: remember who started it. A failed write doesn't block the chat (only later /resume by a non-admin).
   if (ownershipOn(env) && person.owner) {
@@ -539,6 +540,7 @@ async function handleResume(env, origin, person, body) {
       domain: domain + "/v3/directline",
       name: person.name,
       admin: person.admin,
+      serverNow: Date.now(), // W16
     },
     200,
     origin

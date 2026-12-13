@@ -119,7 +119,8 @@ export function manifestText(person, conversationId, uploadId, folder, f) {
       "",
       "```",
       "# Linux / macOS",
-      "cat " + f.parts.map((p) => "'" + p.name + "'").join(" ") + " > '" + f.safeName + "'",
+      // bug hunt 17 (2026-12-13): "--" so a file name starting with "-" (safeFileName keeps it) is not read as an option
+      "cat -- " + f.parts.map((p) => "'" + p.name + "'").join(" ") + " > '" + f.safeName + "'",
       "# Windows (cmd)",
       "copy /b " + f.parts.map((p) => '"' + p.name + '"').join("+") + ' "' + f.safeName + '"',
       "```"

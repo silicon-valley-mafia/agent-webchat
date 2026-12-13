@@ -65,3 +65,5 @@ test("#202 admin.html has the Needs attention card", () => {
   for (const id of ["attn", "attnlist", "attnnone"]) assert.ok(html.includes('id="' + id + '"'), id);
   assert.ok(html.indexOf('id="attn"') < html.indexOf('<h2>Status</h2>'), "card sits at the top of the Status tab");
 });
+
+import "./people203.test.js"; // TODO-6 #203: People search + sort

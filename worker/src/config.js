@@ -233,6 +233,9 @@ export async function loadConfig(env, now = Date.now()) {
     return fail("config_unreachable");
   }
   let data;
+  // agent review W7 (2026-12-13): a 404 AFTER a good read is a failure (keep the last good config, stale), not
+  // "no rules" - else a moved/deleted file or a wrong branch silently drops every per-person restriction.
+  if (r.status === 404 && cache.data) return fail("config_missing");
   if (r.status === 404) data = normalizeConfig({});
   else if (!r.ok) return fail("config_read_" + r.status);
   else {

@@ -304,3 +304,15 @@ test("bug hunt 15: an http:// link (even on botframework.com) is logged as 'plai
   assert.ok(!downloads.some((u) => u.startsWith("http://")), "never fetched");
   assert.ok(!puts.some((p) => JSON.stringify(p.body).includes("SECRET")));
 });
+
+test("W22 (agent review 2026-12-13): a PERMANENT GitHub error on one agent file marks it not saved; logging goes on", async () => {
+  A = acts([{ contentType: "application/pdf", name: "r.pdf", contentUrl: dlUrl("f1") }]);
+  mockFetch({ putStatus: (p) => (p.startsWith("webchat-received/") ? 404 : 201) });
+  const r = await worker.fetch(req({ conversationId: "Conv-87-in" }), env);
+  assert.equal(r.status, 200, "not 502: retrying would never succeed");
+  const j = await r.json();
+  assert.equal(j.logged, true);
+  assert.equal(j.agentFiles.saved, 0);
+  assert.equal(j.agentFiles.notSaved.length, 1);
+  assert.match(text(puts.find((p) => p.path === FOLDER + "/0002-014009-agent.md")), /not saved: GitHub refused the file \(github_write_404\)/);
+});

@@ -66,6 +66,10 @@
   }
 
   var job = null; // { s, n, timer, unsent }
+  // review: the try budget belongs to the conversation, not to one connection - a chat that reconnects and drops again
+  // within a minute keeps counting (no endless loop); after a minute online it starts fresh.
+  var chain = { id: "", n: 0, okAt: 0 };
+  var STABLE_MS = 60000;
   api.state = function () { return job ? "trying" : ""; };
   api.settings = function () { return settings; };
   function A() { return root.__agentWebchat; }
@@ -77,6 +81,7 @@
   function stop() { if (job) clearTimeout(job.timer); job = null; banner(); }
 
   api.status = function (s, st) {
+    if (st === 2 && s && s.conversationId === chain.id) chain.okAt = Date.now();
     if (st !== 3 && st !== 4) return;
     if (cfg.autoReconnect === false || !settings.on) return;
     var a = A();
@@ -85,12 +90,16 @@
     s.__reconnectTried = true; // one auto-reconnect round per connection; a new connection gets its own
     var acts = [];
     try { acts = s.store && s.store.getState ? s.store.getState().activities : []; } catch (e) {}
-    job = { s: s, n: 0, timer: null, unsent: unsentTexts(acts, s.userId) };
+    var now = Date.now();
+    if (chain.id !== s.conversationId || (chain.okAt && now - chain.okAt >= STABLE_MS)) chain = { id: s.conversationId, n: 0, okAt: 0 };
+    chain.okAt = 0;
+    job = { s: s, n: chain.n, timer: null, unsent: unsentTexts(acts, s.userId) };
     banner();
     next();
   };
   function next() {
     var d = settings.delays[job.n];
+    chain.n = job.n + 1;
     if (d === undefined) return giveUp(null);
     job.timer = setTimeout(tryOnce, d * 1000);
   }
@@ -102,7 +111,11 @@
       var unsent = job ? job.unsent : [];
       stop();
       if (unsent.length && ns && ns.store) {
-        ns.store.dispatch({ type: "WEB_CHAT/SET_SEND_BOX", payload: { text: unsent.join("\n\n") } });
+        var typed = "";
+        try { typed = String((ns.store.getState() || {}).sendBoxValue || ""); } catch (e2) {}
+        // review: keep what was already typed (carried over) and add the unsent text after it
+        var add = unsent.filter(function (t) { return typed.indexOf(t) < 0; }).join("\n\n");
+        if (add) ns.store.dispatch({ type: "WEB_CHAT/SET_SEND_BOX", payload: { text: typed ? typed + "\n\n" + add : add } });
         say("Reconnected. " + unsent.length + " message(s) were not sent - they are back in the box: press Send to try again.");
       } else say("Reconnected.", 4000);
     }, function (e) {

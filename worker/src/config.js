@@ -213,7 +213,8 @@ export function normalizeConfig(raw) {
 
 /**
  * W15: may the page reconnect a dropped chat on its own (through /resume, which re-checks code, end date, idle limit
- * and ownership every time)? person autoReconnect > people.json autoReconnect > Worker var AUTO_RECONNECT ("off") > on.
+ * and ownership every time)? people.json autoReconnect:false = OFF for everyone (kill switch, wins over all); else person
+ * autoReconnect > people.json autoReconnect > Worker var AUTO_RECONNECT ("off") > on.
  * Delays (seconds between tries) from RECONNECT_DELAYS_SEC, default "2,5,15" (1-6 tries, 1-300 s each).
  */
 export const DEFAULT_RECONNECT_DELAYS = [2, 5, 15];
@@ -231,6 +232,7 @@ export function reconnectFor(env, cfgData, slug) {
   let on = envAutoReconnect(env);
   if (cfgData && typeof cfgData.autoReconnect === "boolean") on = cfgData.autoReconnect;
   if (pe && typeof pe.autoReconnect === "boolean") on = pe.autoReconnect;
+  if (cfgData && cfgData.autoReconnect === false) on = false; // review: "Off for everyone" must not be overridable
   return { on, delays: reconnectDelays(env) };
 }
 

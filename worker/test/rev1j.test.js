@@ -55,7 +55,7 @@ test("W15 page flow: only the chat on screen; retries a network error, stops on 
   });
   const R = g.AgentReconnect;
   const s = { conversationId: "C1", userId: "u1", store: { getState: () => ({ activities: [{ type: "message", from: { role: "user" }, text: "hello?", channelData: { state: "send failed" } }] }) } };
-  const ns = { store: { dispatch: (a) => dispatched.push(a) } };
+  const ns = { store: { dispatch: (a) => dispatched.push(a), getState: () => ({ sendBoxValue: "half typed" }) } };
   const answers = [() => Promise.reject(new TypeError("Failed to fetch")), () => Promise.resolve(ns)];
   let calls = 0;
   g.__agentWebchat = { cur: () => s, reconnect: (x) => { assert.equal(x, s); return answers[calls++](); } };
@@ -71,9 +71,19 @@ test("W15 page flow: only the chat on screen; retries a network error, stops on 
   timers[1].fn(); await new Promise((r) => setImmediate(r));
   assert.equal(R.state(), "", "reconnected");
   assert.equal(calls, 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(dispatched)), [{ type: "WEB_CHAT/SET_SEND_BOX", payload: { text: "hello?" } }], "put back in the box, not posted");
+  assert.deepEqual(JSON.parse(JSON.stringify(dispatched)), [{ type: "WEB_CHAT/SET_SEND_BOX", payload: { text: "half typed\n\nhello?" } }], "put back after what was typed, not posted");
   R.status(s, 4);
   assert.equal(R.state(), "", "one round per connection");
+  // review: a new connection of the SAME chat that drops at once continues the budget (no endless loop)
+  const sB = { conversationId: "C1", userId: "u1" };
+  let nB = 0;
+  g.__agentWebchat = { cur: () => sB, reconnect: () => { nB++; return Promise.reject(new TypeError("down")); } };
+  R.status(sB, 4);
+  assert.equal(R.state(), "trying");
+  assert.equal(timers.at(-1).ms, 15000, "continues with the 3rd delay, not from 2 s");
+  timers.at(-1).fn(); await new Promise((r) => setImmediate(r));
+  assert.equal(nB, 1);
+  assert.equal(R.state(), "", "budget used up -> gives up");
   // refusal (idle expired / not yours) stops at once
   const s2 = { conversationId: "C2", userId: "u" };
   let n2 = 0;
@@ -96,7 +106,10 @@ test("W15 Worker: switch precedence person > people.json > AUTO_RECONNECT > on; 
   assert.equal(envAutoReconnect({ AUTO_RECONNECT: "on" }), true);
   const cfg = normalizeConfig({ autoReconnect: false, people: { ravi: { autoReconnect: true }, asha: {} } });
   assert.equal(reconnectFor({}, cfg, "asha").on, false, "global off");
-  assert.equal(reconnectFor({ AUTO_RECONNECT: "off" }, cfg, "ravi").on, true, "person wins");
+  assert.equal(reconnectFor({}, cfg, "ravi").on, false, "global OFF = kill switch, wins over the person");
+  const cfg2 = normalizeConfig({ people: { ravi: { autoReconnect: true }, asha: { autoReconnect: false } } });
+  assert.equal(reconnectFor({ AUTO_RECONNECT: "off" }, cfg2, "ravi").on, true, "person wins over the Worker var");
+  assert.equal(reconnectFor({}, normalizeConfig({ autoReconnect: true, people: { asha: { autoReconnect: false } } }), "asha").on, false, "person off wins over global on");
   assert.deepEqual(reconnectDelays({ RECONNECT_DELAYS_SEC: "1, 4,9" }), [1, 4, 9]);
   for (const bad of ["0,5", "a", "1,2,3,4,5,6,7", "301"]) assert.deepEqual(reconnectDelays({ RECONNECT_DELAYS_SEC: bad }), [2, 5, 15], bad);
   assert.equal("autoReconnect" in normalizeConfig({ autoReconnect: "no" }), false);
@@ -170,7 +183,10 @@ test("W15 route: /token answer carries reconnect; owner kill switch in one click
   assert.equal(t.j.reconnect.on, false, "kill switch reaches the page");
   await post("/admin", "owner-code", { op: "setReconnect", scope: "person", id: "ravi", on: true });
   _resetConfigCache();
-  assert.equal((await post("/token", "ravi-code")).j.reconnect.on, true, "per-person override");
+  assert.equal((await post("/token", "ravi-code")).j.reconnect.on, false, "global OFF still wins (kill switch)");
+  await post("/admin", "owner-code", { op: "setReconnect", scope: "global", on: null });
+  _resetConfigCache();
+  assert.equal((await post("/token", "ravi-code")).j.reconnect.on, true, "per-person on once the kill switch is lifted");
 });
 
 test("W15 page wiring: app.js hook + reconnect entry keep the code private; index.html loads reconnect.js; admin card", () => {

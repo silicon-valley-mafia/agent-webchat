@@ -524,7 +524,7 @@
       bar.appendChild(b);
     }
     btn("On for everyone", true);
-    btn("\u26d4 Off for everyone", false, "One click: no chat reconnects by itself (emergency); people use Reload instead");
+    btn("\u26d4 Off for everyone", false, "One click: no chat reconnects by itself (emergency) - wins over every per-person setting; people use Reload instead");
     btn("\u21a9 Worker default", null);
     f.appendChild(bar);
     return f;

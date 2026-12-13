@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import worker from "../src/main.js";
-import { _resetRateLimiter, newUploadId } from "../src/index.js";
+import { _resetRateLimiter, newUploadId, signTicket } from "../src/index.js";
 
 const web = (f) => fs.readFileSync(new URL("../../web/" + f, import.meta.url), "utf8");
 const plain = (o) => JSON.parse(JSON.stringify(o)); // objects from the vm realm -> this realm
@@ -136,10 +136,11 @@ test("#24 retry save: files.js sends the attempt; the Worker writes MANIFEST.ret
   };
   const env = { ALLOWED_ORIGINS: "https://o.example", DIRECTLINE_SECRET: "s", ACCESS_CODE: "c", OWNER_NAME: "Deepesh", ARTIFACT_REPO: "o/art", LOG_REPO_TOKEN: "t" };
   const uploadId = newUploadId(env);
+  const ticket = await signTicket(env, { u: uploadId, c: "Conv-1", s: "deepesh", r: "o/art", f: "a.bin", z: 10, pb: 73400320, n: 1 }); // W5
   const man = (attempt) => worker.fetch(new Request("https://w.example/artifact", {
     method: "POST",
     headers: { Origin: "https://o.example", "X-Access-Code": "c", "Content-Type": "application/json" },
-    body: JSON.stringify({ op: "manifest", conversationId: "Conv-1", uploadId, name: "a.bin", size: 10, parts: [{ bytes: 10, sha256: "", ok: true }], attempt }),
+    body: JSON.stringify({ op: "manifest", ticket, conversationId: "Conv-1", uploadId, name: "a.bin", size: 10, parts: [{ bytes: 10, sha256: "", ok: true }], attempt }),
   }), env, {});
   const j0 = await (await man(undefined)).json();
   assert.ok(j0.path.endsWith("/MANIFEST.md"));

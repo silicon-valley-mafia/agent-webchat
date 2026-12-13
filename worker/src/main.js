@@ -481,7 +481,19 @@ export function uploadRules(env, code, person, cfg) {
   const c = configEntry(cfg, person) || {};
   if (personRole(env, code, person, cfg) === "readOnly") return { on: false, why: "read_only", maxMB: null };
   if (c.uploads === false) return { on: false, why: "uploads_off", maxMB: null };
-  return { on: true, maxMB: Number.isInteger(c.uploadMaxMB) ? c.uploadMaxMB : null };
+  return { on: true, maxMB: Number.isInteger(c.uploadMaxMB) ? c.uploadMaxMB : defaultUploadMB(env) };
+}
+/**
+ * W5 (owner yes 2026-12-14): people without their own uploadMaxMB get a default cap. Worker var
+ * PERSON_UPLOAD_DEFAULT_MB: a number of MB (default 100), or "off" for no default. Admin codes are not capped, and
+ * the global ARTIFACT_MAX_BYTES is unchanged (owner ruling TODO #5). Bigger files are split into parts under 100 MB.
+ */
+export const DEFAULT_PERSON_UPLOAD_MB = 100;
+export function defaultUploadMB(env) {
+  const v = String(env.PERSON_UPLOAD_DEFAULT_MB ?? "").trim().toLowerCase();
+  if (v === "off" || v === "0" || v === "none") return null;
+  const n = parseInt(v, 10);
+  return n >= 1 && n <= 100000 ? n : DEFAULT_PERSON_UPLOAD_MB;
 }
 /** TODO #7 (pure): {status, body} to refuse this upload request, or null. q = /artifact JSON body or {n} of a put. */
 export function uploadCheck(rules, path, q, pb) {

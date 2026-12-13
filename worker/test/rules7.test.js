@@ -36,7 +36,8 @@ test("#7 uploadRules: admin always on; readOnly and uploads:false off; maxMB pas
   assert.equal(uploadRules(env, "ro-code", P("ravi"), cfg).why, "read_only");
   assert.equal(uploadRules(env, "user-code", P("abhinav"), cfg).why, "uploads_off");
   assert.deepEqual(uploadRules(env, "x", P("harshay"), cfg), { on: true, maxMB: 20 });
-  assert.deepEqual(uploadRules(env, "x", P("nobody"), cfg), { on: true, maxMB: null });
+  assert.deepEqual(uploadRules(env, "x", P("nobody"), cfg), { on: true, maxMB: 100 }); // W5: PERSON_UPLOAD_DEFAULT_MB (default 100)
+  assert.deepEqual(uploadRules({ ...env, PERSON_UPLOAD_DEFAULT_MB: "off" }, "x", P("nobody"), cfg), { on: true, maxMB: null });
 });
 
 test("#7 uploadCheck: off -> 403; begin over the limit -> 413; put part beyond the limit -> 413; else null", () => {

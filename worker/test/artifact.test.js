@@ -2,7 +2,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, {
   _resetRateLimiter, safeFileName, partName, partBytes, uploadIdOk, newUploadId, artifactFolder,
-  MAX_BODY, MAX_PART, DEFAULT_PART,
+  MAX_BODY, MAX_PART, DEFAULT_PART, signTicket, identify, partBytes as pbOf,
 } from "../src/index.js";
 
 const ORIGIN = "https://silicon-valley-mafia.github.io";
@@ -46,7 +46,16 @@ async function begin(extra = {}, code = "open-sesame") {
   return { status: r.status, j: await r.json() };
 }
 // W3: the page sends the raw base64 as text/plain; an object here means {content} (empty -> a 3-byte "AAAA")
-function putReq(q, body, headers = {}) {
+// W5: every put carries a ticket; by default one signed for exactly this request (q.ticket: null = none)
+async function ticketFor(q, code, e = env, z = 1e12) {
+  const who = await identify(e, code);
+  const n = parseInt(q.n, 10) || 1;
+  return signTicket(e, { u: q.uploadId, c: q.conversationId, s: who ? who.slug : "", r: q.repo || e.ARTIFACT_REPO, f: safeFileName(q.name), z, pb: pbOf(e), n });
+}
+async function putReq(q, body, headers = {}) {
+  q = { ...q };
+  if (q.ticket === undefined) q.ticket = await ticketFor(q, headers["X-Access-Code"] || "open-sesame");
+  if (q.ticket === null) delete q.ticket;
   const qs = new URLSearchParams(q).toString();
   const b = typeof body === "string" ? body : (body && body.content) || "AAAA";
   return post("/artifact/put?" + qs, b, { "Content-Type": "text/plain", "Content-Length": String(new TextEncoder().encode(b).length), ...headers });
@@ -107,7 +116,7 @@ test("begin: too large / disabled / bad input", async () => {
 
 test("put: base64 is streamed through, wrapped in the Worker's own keys, to the worker-chosen path", async () => {
   const { j } = await begin({ size: 3 });
-  const r = await worker.fetch(putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "big video.mp4", i: 1, n: 1 }, "YWJj"), env);
+  const r = await worker.fetch(await putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "big video.mp4", i: 1, n: 1 }, "YWJj"), env);
   assert.equal(r.status, 200);
   const out = await r.json();
   assert.equal(out.ok, true);
@@ -126,7 +135,7 @@ test("W3: keys smuggled into the body are overridden (GitHub keeps the last dupl
   const { j } = await begin({ size: 3 });
   const evil = 'YWJj","sha":"0123456789abcdef0123456789abcdef01234567","branch":"evil","message":"forged",' +
     '"author":{"name":"Mallory","email":"m@x"},"committer":{"name":"Mallory","email":"m@x"},"content":"YWJj';
-  const r = await worker.fetch(putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "MANIFEST.md", i: 1, n: 1 }, evil), env);
+  const r = await worker.fetch(await putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "MANIFEST.md", i: 1, n: 1 }, evil), env);
   assert.equal(r.status, 200);
   const sent = JSON.parse(puts[0].body); // JSON.parse keeps the last duplicate, like GitHub (checked live)
   assert.equal(sent.sha, null, "no sha: an existing part / MANIFEST.md can't be replaced");
@@ -140,7 +149,7 @@ test("W3: keys smuggled into the body are overridden (GitHub keeps the last dupl
 test("W3: a page from before the fix (JSON body) is refused, nothing written", async () => {
   const { j } = await begin({ size: 3 });
   const q = { conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 1 };
-  const r = await worker.fetch(putReq(q, '{"content":"YWJj","sha":"x"}', { "Content-Type": "application/json" }), env);
+  const r = await worker.fetch(await putReq(q, '{"content":"YWJj","sha":"x"}', { "Content-Type": "application/json" }), env);
   assert.equal(r.status, 415);
   assert.equal((await r.json()).error, "old_page");
   assert.equal(puts.length, 0);
@@ -152,15 +161,15 @@ test("W3: branch = ARTIFACT_BRANCH, else the repo's default branch (read once pe
   mockFetch(() => 201, "", "trunk");
   const { j } = await begin({ size: 3 });
   const q = { conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 2 };
-  await worker.fetch(putReq(q, "YWJj"), env);
-  await worker.fetch(putReq({ ...q, i: 2 }, "YWJj"), env);
+  await worker.fetch(await putReq(q, "YWJj"), env);
+  await worker.fetch(await putReq({ ...q, i: 2 }, "YWJj"), env);
   assert.equal(JSON.parse(puts[0].body).branch, "trunk");
   assert.equal(JSON.parse(puts[1].body).branch, "trunk");
   assert.equal(JSON.parse(puts[1].body).message, "webchat upload (deepesh): a part 2/2");
   assert.equal(repoReads, 1, "one repo read, then cached");
   _resetPoolCache();
   mockFetch();
-  await worker.fetch(putReq(q, "YWJj"), { ...env, ARTIFACT_BRANCH: "uploads" });
+  await worker.fetch(await putReq(q, "YWJj"), { ...env, ARTIFACT_BRANCH: "uploads" });
   assert.equal(JSON.parse(puts[0].body).branch, "uploads");
   assert.equal(repoReads, 0);
   _resetPoolCache();
@@ -168,14 +177,14 @@ test("W3: branch = ARTIFACT_BRANCH, else the repo's default branch (read once pe
 
 test("put: a name with ../ can't escape the folder; part names come from i/n", async () => {
   const { j } = await begin({ size: 3 });
-  await worker.fetch(putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "../../logs/x.md", i: 2, n: 3 }, { content: "" }), env);
+  await worker.fetch(await putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "../../logs/x.md", i: 2, n: 3 }, { content: "" }), env);
   assert.equal(puts[0].path, j.folder + "/x.md.part02of03");
 });
 
 test("put: person in the path comes from the access code, not the request", async () => {
   const { j } = await begin({ size: 3 }, "ravi-code");
   assert.match(j.folder, /\/ravi--Conv-1\//);
-  await worker.fetch(putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 1 }, { content: "" }, { "X-Access-Code": "ravi-code" }), env);
+  await worker.fetch(await putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 1 }, { content: "" }, { "X-Access-Code": "ravi-code" }), env);
   assert.match(puts[0].path, /^webchat-uploads\/[^/]+\/ravi--Conv-1\//);
 });
 
@@ -183,13 +192,13 @@ test("put: existing path (422 sha) = ok/exists; conflicts ask the browser to ret
   const { j } = await begin({ size: 3 });
   const q = { conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 1 };
   mockFetch(() => 422, "Invalid request.\n\n\"sha\" wasn't supplied.");
-  assert.deepEqual(await (await worker.fetch(putReq(q, { content: "" }), env)).json(), { ok: true, exists: true, path: j.folder + "/a", repo: env.ARTIFACT_REPO });
+  assert.deepEqual(await (await worker.fetch(await putReq(q, { content: "" }), env)).json(), { ok: true, exists: true, path: j.folder + "/a", repo: env.ARTIFACT_REPO });
   mockFetch(() => 409);
-  const c = await worker.fetch(putReq(q, { content: "" }), env);
+  const c = await worker.fetch(await putReq(q, { content: "" }), env);
   assert.equal(c.status, 503);
   assert.equal((await c.json()).retry, true);
   mockFetch(() => 422, "content is not valid Base64");
-  const bad = await worker.fetch(putReq(q, { content: "!!" }), env);
+  const bad = await worker.fetch(await putReq(q, { content: "!!" }), env);
   assert.equal(bad.status, 502);
   assert.equal((await bad.json()).error, "github_write_422");
 });
@@ -197,12 +206,12 @@ test("put: existing path (422 sha) = ok/exists; conflicts ask the browser to ret
 test("put: validation (upload id, part range, type, length)", async () => {
   const { j } = await begin({ size: 3 });
   const ok = { conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 1 };
-  assert.equal((await worker.fetch(putReq({ ...ok, uploadId: "20200101-000000-abcd" }, {}), env)).status, 400);
-  assert.equal((await worker.fetch(putReq({ ...ok, i: 2 }, {}), env)).status, 400);
-  assert.equal((await worker.fetch(putReq({ ...ok, n: 1001, i: 1 }, {}), env)).status, 400);
-  assert.equal((await worker.fetch(putReq(ok, {}, { "Content-Type": "application/octet-stream" }), env)).status, 415);
-  assert.equal((await worker.fetch(putReq(ok, {}, { "Content-Length": String(MAX_BODY + 1) }), env)).status, 413);
-  assert.equal((await worker.fetch(putReq(ok, {}, { "X-Access-Code": "nope" }), env)).status, 401);
+  assert.equal((await worker.fetch(await putReq({ ...ok, uploadId: "20200101-000000-abcd" }, {}), env)).status, 400);
+  assert.equal((await worker.fetch(await putReq({ ...ok, i: 2 }, {}), env)).status, 400);
+  assert.equal((await worker.fetch(await putReq({ ...ok, n: 1001, i: 1 }, {}), env)).status, 400);
+  assert.equal((await worker.fetch(await putReq(ok, {}, { "Content-Type": "application/octet-stream" }), env)).status, 415);
+  assert.equal((await worker.fetch(await putReq(ok, {}, { "Content-Length": String(MAX_BODY + 1) }), env)).status, 413);
+  assert.equal((await worker.fetch(await putReq(ok, {}, { "X-Access-Code": "nope" }), env)).status, 401);
   assert.equal(puts.length, 0);
 });
 
@@ -211,7 +220,7 @@ test("manifest: create-only MANIFEST.md with parts, hashes and a join recipe", a
   const { j } = await begin({ size });
   const h = "a".repeat(64);
   const r = await worker.fetch(post("/artifact", {
-    op: "manifest", conversationId: "Conv-1", uploadId: j.uploadId, name: "big video.mp4", size, type: "video/mp4", sha256: h,
+    op: "manifest", ticket: j.ticket, conversationId: "Conv-1", uploadId: j.uploadId, name: "big video.mp4", size, type: "video/mp4", sha256: h,
     parts: [{ bytes: DEFAULT_PART, sha256: h, ok: true }, { bytes: 10, sha256: "nothex", ok: false }],
   }), env);
   assert.equal(r.status, 200);
@@ -230,8 +239,8 @@ test("manifest: create-only MANIFEST.md with parts, hashes and a join recipe", a
 });
 
 test("manifest: part count must match the size", async () => {
-  const { j } = await begin({ size: 5 });
-  const r = await worker.fetch(post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: j.uploadId, name: "a", size: 5, parts: [{}, {}] }), env);
+  const { j } = await begin({ size: 5, name: "a" });
+  const r = await worker.fetch(post("/artifact", { op: "manifest", ticket: j.ticket, conversationId: "Conv-1", uploadId: j.uploadId, name: "a", size: 5, parts: [{}, {}] }), env);
   assert.equal(r.status, 400);
   assert.equal(puts.length, 0);
 });
@@ -242,18 +251,18 @@ test("health reports artifacts flag; separate artifact token is used when set", 
   const env2 = { ...env, ARTIFACT_REPO_TOKEN: "art-token" };
   const b = await worker.fetch(post("/artifact", { op: "begin", conversationId: "Conv-1", name: "a", size: 1 }), env2);
   const { uploadId } = await b.json();
-  await worker.fetch(putReq({ conversationId: "Conv-1", uploadId, name: "a", i: 1, n: 1 }, { content: "" }), env2);
+  await worker.fetch(await putReq({ conversationId: "Conv-1", uploadId, name: "a", i: 1, n: 1 }, { content: "" }), env2);
   assert.equal(puts[0].init.headers.Authorization, "Bearer art-token");
 });
 
 // TODO-6 #87 part 3: an agent file saved by the page (source "agent") is labelled in its manifest
 test("manifest: source agent → 'sent by the agent', anything else → 'Uploaded by'", async () => {
-  const { j } = await begin({ size: 5 });
-  await worker.fetch(post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: j.uploadId, name: "r.docx", size: 5, parts: [{ bytes: 5, ok: true }], source: "agent" }), env);
+  const { j } = await begin({ size: 5, name: "r.docx" });
+  await worker.fetch(post("/artifact", { op: "manifest", ticket: j.ticket, conversationId: "Conv-1", uploadId: j.uploadId, name: "r.docx", size: 5, parts: [{ bytes: 5, ok: true }], source: "agent" }), env);
   const t1 = new TextDecoder().decode(Uint8Array.from(atob(JSON.parse(puts[0].body).content), (c) => c.charCodeAt(0)));
   assert.match(t1, /\| Source \| \*\*sent by the agent\*\*, saved by Deepesh's web page/);
-  const b2 = await begin({ size: 5 });
-  await worker.fetch(post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: b2.j.uploadId, name: "r.docx", size: 5, parts: [{ bytes: 5, ok: true }], source: "<b>agent</b>" }), env);
+  const b2 = await begin({ size: 5, name: "r.docx" });
+  await worker.fetch(post("/artifact", { op: "manifest", ticket: b2.j.ticket, conversationId: "Conv-1", uploadId: b2.j.uploadId, name: "r.docx", size: 5, parts: [{ bytes: 5, ok: true }], source: "<b>agent</b>" }), env);
   const t2 = new TextDecoder().decode(Uint8Array.from(atob(JSON.parse(puts[puts.length - 1].body).content), (c) => c.charCodeAt(0)));
   assert.match(t2, /\| Uploaded by \| Deepesh \|/);
 });

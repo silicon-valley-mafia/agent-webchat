@@ -1,0 +1,102 @@
+name: Web Chat version test (live, temporary test code)
+
+# Deepesh 2026-12-14 05:09 IST: "I allow you to add a test access code and test by yourself" (Web Chat 4.19.2 upgrade).
+# Manual only. Creates a temporary person "wc-test-bot" in config/people.json with a random code (HMAC with
+# OWNER_PEPPER, the code itself is masked and never stored), ending tomorrow, agent baoc02 only (a blank agent - not the bridge);
+# the slug is a fixed, reusable test id on purpose (not retired like W8 removals); waits for the Worker's
+# config cache; runs tests/wcversion/run.mjs (live page, real agent, 4.18.0 control + the versions to test); ALWAYS
+# removes the person again. The chats are logged like normal chats under "wc-test-bot".
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "Comma list; 4.18.0 = control (what the page uses today)"
+        default: "4.18.0,4.19.2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wc-version-test
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # OWNER_PEPPER + PEOPLE_WRITE_TOKEN live in this environment (main branch only)
+    environment: agent-webchat-cloudflare-worker
+    env:
+      CFG_REPO: silicon-valley-mafia/agent-webchat-config
+      CFG_PATH: config/people.json
+      SLUG: wc-test-bot
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install Playwright (Chromium)
+        run: |
+          npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1 >/dev/null
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Add the temporary test person
+        env:
+          OWNER_PEPPER: ${{ secrets.OWNER_PEPPER }}
+          GH_TOKEN: ${{ secrets.PEOPLE_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$OWNER_PEPPER" ] && [ -n "$GH_TOKEN" ] || { echo "::error::OWNER_PEPPER / PEOPLE_WRITE_TOKEN missing"; exit 1; }
+          code="wct-$(openssl rand -hex 16)"
+          echo "::add-mask::$code"
+          echo "TEST_CODE=$code" >> "$GITHUB_ENV"
+          hash=$(P="$OWNER_PEPPER" node -e 'const c=require("crypto");process.stdout.write(c.createHmac("sha256",process.env.P).update(process.argv[1]).digest("hex"))' "$code")
+          until=$(TZ=Asia/Kolkata date -d tomorrow +%F)
+          for i in 1 2 3 4; do
+            curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$CFG_REPO/contents/$CFG_PATH?ref=main" > cur.json
+            sha=$(jq -r .sha cur.json)
+            jq -r .content cur.json | base64 -d > people.json
+            jq --arg s "$SLUG" --arg h "$hash" --arg u "$until" \
+              '.people[$s] = {name: "WC test bot", agents: ["baoc02"], defaultAgent: "baoc02", role: "user", expires: $u, codeHash: $h}' people.json > new.json
+            body=$(jq -n --arg m "test: add $SLUG (Web Chat version test, run ${GITHUB_RUN_ID})" --arg c "$(base64 -w0 new.json)" --arg s "$sha" '{message:$m, content:$c, sha:$s, branch:"main"}')
+            code_http=$(curl -sS -o put.out -w '%{http_code}' -X PUT -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$CFG_REPO/contents/$CFG_PATH" -d "$body")
+            [ "$code_http" = 200 ] && { echo "added $SLUG (until $until)"; break; }
+            echo "write HTTP $code_http, retry"; sleep $((i * 3))
+            [ $i = 4 ] && { echo "::error::could not add the test person"; exit 1; }
+          done
+          rm -f cur.json people.json new.json put.out
+          echo "waiting 75 s for the Worker's config cache"; sleep 75
+      - name: Test the versions on the live page
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
+          VERSIONS: ${{ inputs.versions }}
+          OUT: wcversion-report
+        run: node tests/wcversion/run.mjs
+      - name: Remove the temporary test person (always)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.PEOPLE_WRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$CFG_REPO/contents/$CFG_PATH?ref=main" > cur.json
+            sha=$(jq -r .sha cur.json)
+            jq -r .content cur.json | base64 -d > people.json
+            if [ "$(jq --arg s "$SLUG" '.people | has($s)' people.json)" != true ]; then echo "not there (already removed)"; break; fi
+            jq --arg s "$SLUG" 'del(.people[$s])' people.json > new.json
+            body=$(jq -n --arg m "test: remove $SLUG (Web Chat version test, run ${GITHUB_RUN_ID})" --arg c "$(base64 -w0 new.json)" --arg s "$sha" '{message:$m, content:$c, sha:$s, branch:"main"}')
+            code_http=$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$CFG_REPO/contents/$CFG_PATH" -d "$body")
+            [ "$code_http" = 200 ] && { echo "removed $SLUG"; break; }
+            echo "write HTTP $code_http, retry"; sleep $((i * 3))
+            [ $i = 5 ] && { echo "::error::could not remove the test person - remove wc-test-bot from people.json by hand"; exit 1; }
+          done
+          rm -f cur.json people.json new.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wcversion-report
+          path: wcversion-report
+          retention-days: 14

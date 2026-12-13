@@ -11,7 +11,7 @@
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
   var base = cfg.tokenEndpoint && cfg.tokenEndpoint.indexOf("REPLACE_WITH") !== 0 ? cfg.tokenEndpoint.replace(/\/token\/?$/, "") : "";
   var doc = root.document;
-  var st = { code: "", data: null, until: null, health: null, adminErr: "" };
+  var st = { code: "", data: null, until: null, health: null, adminErr: "", dirty: {}, tab: "" };
   var api = {};
 
   // ---------- pure helpers (worker/test/admin198.test.js) ----------
@@ -186,6 +186,16 @@
     if (mods || editable || /^(INPUT|TEXTAREA|SELECT)$/i.test(String(tag || ""))) return "";
     var n = Number(key);
     return Number.isInteger(n) && n >= 1 && n <= TABS.length ? TABS[n - 1] : "";
+  };
+  // ---------- TODO-6 #204: unsaved-changes warning ----------
+  /** Fields whose typing is not an unsaved change (search, sort, sign-in). */
+  api.QUIET = ["idlefind", "pfind", "psort", "acode", "code"];
+  /** Does an input event on this field make its tab "unsaved"? */
+  api.counts = function (id, tag) { return /^(INPUT|TEXTAREA|SELECT)$/i.test(String(tag || "")) && api.QUIET.indexOf(String(id || "")) < 0; };
+  /** Question to ask before leaving tab `from` (or closing the page when to = ""), or "" when nothing is unsaved. */
+  api.leaveText = function (dirty, from, to) {
+    if (!dirty || !dirty[from] || from === to) return "";
+    return "You have unsaved changes on this tab. " + (to ? "Leave it anyway?" : "Close the page anyway?");
   };
   root.AgentAdmin = api;
   /** The code this page signed in with (web/people.js uses it too, so one sign-in opens every tab). */
@@ -690,6 +700,7 @@
       st.data = j;
       st.until = j.until;
       paint();
+      st.dirty = {}; // everything was redrawn from the saved file (#204)
       showTab();
     });
   }
@@ -705,7 +716,32 @@
   $("rawdl").addEventListener("click", rawDownload);
   $("rawsave").addEventListener("click", rawSave);
   $("rawtext").addEventListener("input", rawCheck);
-  root.addEventListener("hashchange", showTab);
+  // #204: remember which tab has edits; ask before leaving it or closing the page.
+  function panelOf(node) { while (node && node.getAttribute) { var p = node.getAttribute("data-panel"); if (p) return p; node = node.parentNode; } return ""; }
+  function isDirty() {
+    if (st.dirty.people && doc.getElementById("edit") && doc.getElementById("edit").hidden) delete st.dirty.people; // People form closed = saved or cancelled
+    return st.dirty;
+  }
+  ["input", "change"].forEach(function (ev) {
+    doc.addEventListener(ev, function (e) {
+      var t = e.target || {};
+      if (!api.counts(t.id, t.tagName)) return;
+      var p = panelOf(t);
+      if (p) st.dirty[p] = true;
+    }, true);
+  });
+  st.tab = api.tab(root.location.hash);
+  root.addEventListener("hashchange", function () {
+    var to = api.tab(root.location.hash), q = api.leaveText(isDirty(), st.tab, to);
+    if (q && !root.confirm(q)) { if (root.history && root.history.replaceState) root.history.replaceState(null, "", "#" + st.tab); return; }
+    if (q) delete st.dirty[st.tab];
+    st.tab = to;
+    showTab();
+  });
+  root.addEventListener("beforeunload", function (e) {
+    var d = isDirty();
+    if (Object.keys(d).some(function (k) { return d[k]; })) { e.preventDefault(); e.returnValue = ""; }
+  });
   doc.addEventListener("keydown", function (e) {
     var t = e.target || {}, tab = api.keyTab(e.key, t.tagName, e.ctrlKey || e.altKey || e.metaKey, t.isContentEditable);
     if (!tab || $("body").hidden) return;

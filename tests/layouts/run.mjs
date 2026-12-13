@@ -72,6 +72,9 @@ async function mockWorker(route) {
   await route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" }, body: JSON.stringify(body) });
 }
 const INIT = (skin, theme) => `(() => {
+  // W2: record Content-Security-Policy violations (any one = an issue; --mode csp also expects the injected one)
+  window.__awCsp = [];
+  document.addEventListener("securitypolicyviolation", (e) => window.__awCsp.push((e.effectiveDirective || e.violatedDirective) + " " + String(e.blockedURI || "").slice(0, 80)));
   try {
     localStorage.setItem("agentAccessCode", "layout-test-code");
     localStorage.setItem("agentSkin", ${JSON.stringify(skin)});
@@ -238,6 +241,8 @@ async function runOne(browser, dev, skin, theme, css) {
         await page.keyboard.press("Escape");
       } else res.warns.push("no ⋮ button");
     }
+    const csp = await page.evaluate(() => window.__awCsp || []);
+    if (csp.length) res.issues.push("CSP blocked: " + csp.slice(0, 2).join(" | "));
     if (errors.length) res.issues.push("page errors: " + errors.slice(0, 2).join(" | "));
     if (!m.bubbles) res.issues.push("no message bubbles rendered");
     if (m.pageScroll) res.issues.push("page scrolls sideways");
@@ -280,6 +285,7 @@ async function main() {
   const skins = looks.skins.map((s) => s.key), layouts = looks.layouts.map((s) => s.key);
   const all = skins.concat(layouts);
   if (MODE === "undo") process.exit(await undoCheck(browsers, srv));
+  if (MODE === "csp") process.exit(await cspCheck(browsers));
   if (MODE === "selftest") {
     // the checks must FAIL on a page broken on purpose, else a green report means nothing
     const dev = DEVICES[0];
@@ -346,6 +352,59 @@ async function main() {
   if (!results.some((r) => r.bubbles)) { console.error("the fake chat never rendered a bubble - harness problem"); process.exit(2); }
   process.exit(fails.length ? 1 : 0);
 }
+// W2 (2026-12-13): the Content-Security-Policy in a real browser.
+//  1. index.html renders the chat with NO violation, and an injected <img onerror> (what W1 allowed) does NOT run;
+//  2. group.html loads Web Chat with no violation;
+//  3. with cdn.botframework.com down, wcfallback.js (was inline) still brings Web Chat from the next CDN.
+async function cspCheck(browsers) {
+  const dev = DEVICES.find((d) => d.name === "Laptop 1366");
+  let bad = 0;
+  for (const b of Object.values(browsers)) {
+    for (const step of ["chat", "group", "fallback"]) {
+      const { name, kind, defaultBrowserType, ...ctxOpts } = dev;
+      const ctx = await b.newContext({ ...ctxOpts, serviceWorkers: "block" });
+      await ctx.route(WORKER + "/**", mockWorker);
+      if (step === "fallback") await ctx.route("https://cdn.botframework.com/**", (r) => r.abort());
+      await ctx.addInitScript(INIT("classic", "light"));
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(String((e && e.message) || e).slice(0, 160)));
+      const r = { browser: b.__name, step, issues: [] };
+      try {
+        await page.goto(BASE + (step === "group" ? "/group.html" : "/"), { waitUntil: "load", timeout: 45000 });
+        const meta = await page.evaluate(() => !!document.querySelector('meta[http-equiv="Content-Security-Policy"]'));
+        if (!meta) r.issues.push("no CSP meta tag");
+        if (step !== "group") {
+          await page.waitForSelector("#chatwrap .webchat__bubble", { timeout: 20000 }).catch(() => r.issues.push("no bubble rendered"));
+        } else {
+          await page.waitForFunction(() => !!window.WebChat, null, { timeout: 20000 }).catch(() => r.issues.push("Web Chat not loaded"));
+        }
+        const before = await page.evaluate(() => (window.__awCsp || []).slice());
+        if (before.length) r.issues.push("CSP blocked: " + before.slice(0, 3).join(" | "));
+        if (step === "fallback") {
+          const from = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).filter((u) => /webchat(\.js|@)/.test(u) && !/botframework\.com/.test(u)));
+          if (!from.length) r.issues.push("no fallback CDN used");
+          r.from = from[0] || "";
+        }
+        if (step === "chat") {
+          await page.evaluate(() => { const d = document.createElement("div"); d.innerHTML = '<img src="data:," onerror="window.__awXss = 1">'; (document.querySelector("#chatwrap .webchat__bubble") || document.body).appendChild(d); });
+          await page.waitForTimeout(800);
+          const xss = await page.evaluate(() => window.__awXss === 1);
+          if (xss) r.issues.push("injected onerror handler RAN - CSP not active");
+          const after = await page.evaluate(() => (window.__awCsp || []).slice());
+          if (after.length <= before.length) r.issues.push("no violation reported for the injected handler");
+        }
+      } catch (e) { r.issues.push("run failed: " + String((e && e.message) || e).split("\n")[0].slice(0, 160)); }
+      if (errs.length) r.issues.push("page errors: " + errs.slice(0, 2).join(" | "));
+      await ctx.close();
+      r.ok = !r.issues.length;
+      if (!r.ok) bad++;
+      console.log((r.ok ? "ok   " : "FAIL ") + "csp (W2) " + JSON.stringify(r));
+    }
+  }
+  return bad ? 1 : 0;
+}
+
 // TODO-6 #193 (PC): send a prompt, Ctrl+Z brings it back, add text, send again -> the NEW text must be sent AND shown.
 async function undoCheck(browsers, srv) {
   const dev = DEVICES.find((d) => d.name === "Laptop 1366");

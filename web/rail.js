@@ -96,11 +96,16 @@
     names.forEach(function (n) { if (at[n].rows.length) out.groups.push(at[n]); });
     return out;
   }
+  /** Owner 2026-12-13: closing the open chat shows the newest other open chat (by last activity), or none. */
+  function nextAfterClose(parked) {
+    var l = (parked || []).slice().sort(function (a, b) { return (b.lastAt || 0) - (a.lastAt || 0); });
+    return l.length ? l[0] : null;
+  }
   /** #196: the name shown for a chat: the name you gave it, else its first message, else the fallback. */
   function titleOf(named, auto, fallback) { return named || auto || fallback; }
   /** #147: "2026-12-12 18:40" style label for a History item. */
   function otherLabel(it) { return ((it && it.date) || "") + (it && it.time ? " " + it.time : ""); }
-  var api = { noteMessage: noteMessage, countsUnread: countsUnread, snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen,
+  var api = { nextAfterClose: nextAfterClose, noteMessage: noteMessage, countsUnread: countsUnread, snippet: snippet, evictions: evictions, sections: sections, ago: ago, trimMeta: trimMeta, startOpen: startOpen,
     otherOn: otherOn, otherStale: otherStale, otherLabel: otherLabel, titleOf: titleOf, byGroup: byGroup, MAX_LIVE: MAX_LIVE };
   root.AgentRail = api;
 
@@ -477,12 +482,16 @@
     groupButton(b, mid, id);
     b.addEventListener("click", go);
     b.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
-    if (o.live && !o.current) {
+    if (o.live && (!o.current || cfg.closeChat !== false)) {
       var x = el("button", "railx", "✕");
       x.type = "button";
-      x.title = "Close this chat (it stays under Recent)";
+      x.title = o.current ? "Close this chat (also the last one; it stays under Recent and in History)" : "Close this chat (it stays under Recent)";
       x.setAttribute("aria-label", "Close chat");
-      x.addEventListener("click", function (e) { e.stopPropagation(); closeLive(o.live); });
+      x.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var a = App();
+        if (o.current) { if (a && a.close) a.close(); } else closeLive(o.live);
+      });
       b.appendChild(x);
     }
     return b;
@@ -613,6 +622,15 @@
   api.live = function () { return liveList(); };
   api.markEnded = function (id) { setMeta(id, { ended: true }); schedulePaint(); };
   api.closeEnded = function (s) { closeLive(s); };
+  /** app.js Close chat: another chat open in this tab -> show it and close `s` (true); none -> false (app.js shows
+   *  the empty screen). */
+  api.closeCurrent = function (s) {
+    var n = nextAfterClose(parked.map(info));
+    if (!n) return false;
+    open(n.s);
+    closeLive(s);
+    return true;
+  };
 
   api.state = function () {
     return { max: MAX_LIVE, current: (cur() || {}).conversationId || null, parked: parked.map(function (s) { return { conversationId: s.conversationId, working: !!s.pendingSince, unread: s.__rail ? s.__rail.unread : 0 }; }) };

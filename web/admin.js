@@ -147,6 +147,46 @@
     var l = String(label || "").toLowerCase();
     return String(find || "").toLowerCase().split(/\s+/).filter(Boolean).every(function (w) { return l.indexOf(w) >= 0; });
   };
+  // ---------- TODO-6 #202 (bridge decision 2026-12-13, owner: "improve the admin page"): Needs attention + keys ----------
+  /** IST calendar day of `now` as "YYYY-MM-DD" (codes end after their IST day, like the Worker). */
+  api.istDay = function (now) { return new Date((now || Date.now()) + 5.5 * 3600e3).toISOString().slice(0, 10); };
+  /** Whole days from IST day a to IST day b ("YYYY-MM-DD"). */
+  api.daysBetween = function (a, b) { return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5); };
+  /** Things worth a look, worst first: [{level: "bad"|"warn"|"info", text, tab}]. d = POST /admin get, h = /health. */
+  api.attention = function (d, h, until, now) {
+    var out = [], t = now || Date.now(), today = api.istDay(t);
+    d = d || {}; h = h || {};
+    if (h.ok === false) out.push({ level: "bad", text: "The Worker reports a problem (see Status below).", tab: "status" });
+    var u = Date.parse(until || "");
+    if (u && u > t && u - t < 15 * 60000) out.push({ level: "warn", text: "This page turns off in " + Math.max(1, Math.round((u - t) / 60000)) + " min (run the \"Admin page on/off\" workflow again for more time).", tab: "status" });
+    var people = (d.idle && d.idle.people) || [];
+    people.forEach(function (p) {
+      if (p.expires && /^\d{4}-\d{2}-\d{2}$/.test(p.expires)) {
+        var n = api.daysBetween(today, p.expires);
+        if (n < 0) out.push({ level: "bad", text: p.name + "'s code stopped working after " + p.expires + ".", tab: "people" });
+        else if (n <= 7) out.push({ level: "warn", text: p.name + "'s code stops working after " + p.expires + (n === 0 ? " (today)" : " (in " + n + " day" + (n === 1 ? "" : "s") + ")") + ".", tab: "people" });
+      }
+      if (p.agents === 0) out.push({ level: "warn", text: p.name + " may not use any agent.", tab: "people" });
+    });
+    var bare = ((d.idle && d.idle.agents) || []).filter(function (a) { return !(a.look && a.look.color) && !a.color; });
+    if (bare.length) out.push({ level: "info", text: bare.length + " agent" + (bare.length === 1 ? " has" : "s have") + " no colour yet: " + bare.map(function (a) { return a.name; }).join(", ") + " (🎨 Suggest fills them in).", tab: "agents" });
+    var ls = h.repos && h.repos.logsSize;
+    if (ls && ls.level === "full") out.push({ level: "bad", text: "The logs repo is full (" + ls.mb + " MB): switch to a new one in ⚙️ Settings → Repos.", tab: "settings" });
+    else if (ls && ls.level === "warn") out.push({ level: "warn", text: "The logs repo is getting big (" + ls.mb + " MB): plan a new one in ⚙️ Settings → Repos.", tab: "settings" });
+    if (h.quota && typeof h.quota === "object") Object.keys(h.quota).forEach(function (k) {
+      var q = h.quota[k] || {};
+      if (typeof q.remaining === "number" && typeof q.limit === "number" && q.limit > 0 && q.remaining / q.limit < 0.1)
+        out.push({ level: "warn", text: "GitHub requests (" + k + "): only " + q.remaining + " of " + q.limit + " left this hour.", tab: "status" });
+    });
+    var rank = { bad: 0, warn: 1, info: 2 };
+    return out.sort(function (a, b) { return rank[a.level] - rank[b.level]; });
+  };
+  /** Key 1-6 -> tab name, only when no modifier is held and the focus is not in a text field; else "". */
+  api.keyTab = function (key, tag, mods, editable) {
+    if (mods || editable || /^(INPUT|TEXTAREA|SELECT)$/i.test(String(tag || ""))) return "";
+    var n = Number(key);
+    return Number.isInteger(n) && n >= 1 && n <= TABS.length ? TABS[n - 1] : "";
+  };
   root.AgentAdmin = api;
   /** The code this page signed in with (web/people.js uses it too, so one sign-in opens every tab). */
   api.code = function () { return st.code; };
@@ -179,6 +219,22 @@
     if (h.quota) box.appendChild(kv("GitHub requests left", api.quotaText(h.quota)));
     if (h.repos && h.repos.logsSize) box.appendChild(kv("Logs repo", (h.repos.logsSize.mb == null ? "?" : h.repos.logsSize.mb + " MB") + " · " + (h.repos.logsSize.level || "")));
     if (st.adminErr) box.appendChild(kv("Admin window", "off"));
+    paintAttention();
+  }
+  function paintAttention() {
+    var box = $("attn"), list = $("attnlist"), items = st.data || st.health ? api.attention(st.data, st.health, st.until) : [];
+    list.innerHTML = "";
+    items.forEach(function (it) {
+      var li = el("li", null, "a-" + it.level), a = el("a", it.text);
+      a.href = "#" + it.tab;
+      li.appendChild(el("span", it.level === "bad" ? "⛔ " : it.level === "warn" ? "⚠️ " : "ℹ️ "));
+      li.appendChild(a);
+      list.appendChild(li);
+    });
+    box.hidden = false;
+    $("attnnone").hidden = items.length > 0;
+    var tabA = doc.querySelector('nav.tabs a[data-tab="status"]'), n = items.filter(function (x) { return x.level !== "info"; }).length;
+    if (tabA) tabA.textContent = "📊 Status" + (n ? " (" + n + ")" : "");
   }
   function showTab() {
     var t = api.tab(root.location.hash);
@@ -650,6 +706,11 @@
   $("rawsave").addEventListener("click", rawSave);
   $("rawtext").addEventListener("input", rawCheck);
   root.addEventListener("hashchange", showTab);
+  doc.addEventListener("keydown", function (e) {
+    var t = e.target || {}, tab = api.keyTab(e.key, t.tagName, e.ctrlKey || e.altKey || e.metaKey, t.isContentEditable);
+    if (!tab || $("body").hidden) return;
+    root.location.hash = "#" + tab;
+  });
   showTab();
   setInterval(function () {
     var t = api.left(st.until);

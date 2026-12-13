@@ -2,6 +2,12 @@
 <html lang="en" data-theme="light" data-width="wide" data-skin="classic">
 <head>
   <meta charset="UTF-8" />
+  <!-- W2 (agent review 2026-12-13): Content-Security-Policy. No inline script and no on...= attributes may run, so an
+       HTML injection in a reply (like W1) cannot execute code. Scripts only from this site + the 3 Web Chat CDNs.
+       Styles keep 'unsafe-inline' (Web Chat/emotion + our skins set style attributes). connect-src stays https:/wss:
+       because agent file links (rescueAgentFiles) and regional Direct Line hosts can be anywhere. Must stay the
+       first thing in <head> after charset; checked by worker/test/csp.test.js + tests/layouts (--mode csp). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.botframework.com https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss: blob: data:; worker-src 'self' blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="no-referrer" />
   <title>Agent Web Chat</title>
@@ -23,9 +29,7 @@
        live page has run all along (botframework /latest/). Order: botframework 4.18.0 -> /latest/ -> unpkg 4.18.1 ->
        jsDelivr 4.18.0; all four load, are writable and use the old class names. -->
   <script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/4.18.0/webchat.js"></script>
-  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/latest/webchat.js"><\/script>');</script>
-  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://unpkg.com/botframework-webchat@4.18.1/dist/webchat.js"><\/script>');</script>
-  <script>window.WebChat || document.write('<script crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.0/dist/webchat.js"><\/script>');</script>
+  <script src="wcfallback.js"></script><!-- W2: the 3 CDN fallbacks (was inline; CSP blocks inline scripts) -->
   <script src="wccompat.js"></script><!-- any Web Chat version: adds 4.17/4.18 class names to 4.19+ elements (wcCompat: false = off) -->
 </head>
 <body>
@@ -46,7 +50,7 @@
         <button id="clearchat" type="button" hidden title="Clear the screen only - same session, the agent still remembers it">Clear</button>
         <button id="sessionbtn" type="button" hidden title="Show this session's id" aria-label="Session info">ⓘ Session</button>
         <button id="download" type="button" hidden title="Download this conversation as Markdown">⬇ Download</button>
-        <button id="groupbtn" type="button" title="Experimental: one prompt to several agents (opens the group page)" onclick="location.href='group.html'">🧪 Group</button>
+        <button id="groupbtn" type="button" title="Experimental: one prompt to several agents (opens the group page)">🧪 Group</button>
         <button id="widthbtn" type="button" title="Width" aria-label="Toggle wide / narrow layout">↔</button>
         <button id="skinbtn" type="button" title="Skin" aria-label="Change skin or layout" aria-haspopup="menu" aria-expanded="false">🎨</button>
         <button id="theme" type="button" title="Theme">🌓</button>
@@ -73,7 +77,7 @@
       <div id="historybody"></div>
     </section>
   </div>
-  <script>(window.AGENT_WEBCHAT_CONFIG || {}).groupChat === false && (document.getElementById("groupbtn").hidden = true);</script>
+  <script src="groupbtn.js"></script><!-- W2: 🧪 Group button (was an inline script + onclick; CSP blocks both) -->
   <script src="extras.js"></script><!-- draft autosave, reconnect banner, version stamp: first, so it sees every Direct Line -->
   <script src="files.js"></script>
   <script src="ui.js"></script>

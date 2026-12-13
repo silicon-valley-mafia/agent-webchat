@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import "./csp.test.js"; // W2: CSP checks for index.html + group.html
 import vm from "node:vm";
 
 const web = (f) => fs.readFileSync(new URL("../../web/" + f, import.meta.url), "utf8");
@@ -129,16 +130,21 @@ test("pages: Web Chat fallbacks for every CDN build, then wccompat.js, on index.
     const h = web(page);
     const at = (s) => h.indexOf(s);
     const pinned = at('<script crossorigin="anonymous" src="https://cdn.botframework.com/botframework-webchat/4.18.0/webchat.js"></script>');
-    const latest = at("cdn.botframework.com/botframework-webchat/latest/webchat.js");
-    const unp = at("unpkg.com/botframework-webchat@4.18.1/dist/webchat.js");
-    const jsd = at("cdn.jsdelivr.net/npm/botframework-webchat@4.18.0/dist/webchat.js");
+    const fb = web("wcfallback.js");
+    const fat = (s) => fb.indexOf(s);
+    const latest = fat("cdn.botframework.com/botframework-webchat/latest/webchat.js");
+    const unp = fat("unpkg.com/botframework-webchat@4.18.1/dist/webchat.js");
+    const jsd = fat("cdn.jsdelivr.net/npm/botframework-webchat@4.18.0/dist/webchat.js");
+    const fall = at('<script src="wcfallback.js"></script>');
     const compat = at('src="wccompat.js"');
-    assert.ok(pinned > 0 && pinned < latest && latest < unp && unp < jsd && jsd < compat, page + ": 4.18.0 -> latest -> unpkg 4.18.1 -> jsDelivr 4.18.0 -> wccompat");
+    assert.ok(pinned > 0 && pinned < fall && fall < compat, page + ": 4.18.0 -> wcfallback.js -> wccompat");
+    assert.ok(latest > 0 && latest < unp && unp < jsd, "wcfallback.js: latest -> unpkg 4.18.1 -> jsDelivr 4.18.0");
     assert.ok(compat < at("</head>"), page + ": wccompat.js in <head>, before any page script");
-    assert.equal(h.split("window.WebChat || document.write(").length - 1, 3, page + ": three fallbacks, each only if the previous failed");
+    assert.equal(fb.split("window.WebChat || document.write(").length - 1, 3, "three fallbacks, each only if the previous failed");
+    assert.equal(at("document.write("), -1, page + ": no inline fallback left (CSP blocks inline scripts)");
     // dead or unsafe URLs must not come back (in a src)
     for (const bad of ['src="https://cdn.botframework.com/botframework-webchat/4.19.2/', 'src="https://cdn.botframework.com/botframework-webchat/4.18.1/',
-      'src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.1', 'botframework-webchat@4.19']) assert.equal(at(bad), -1, page + ": " + bad);
+      'src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.1', 'botframework-webchat@4.19']) { assert.equal(at(bad), -1, page + ": " + bad); assert.equal(fb.indexOf(bad), -1, "wcfallback.js: " + bad); }
   }
 });
 

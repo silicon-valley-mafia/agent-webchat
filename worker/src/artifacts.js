@@ -42,9 +42,10 @@ export function safeFileName(name) {
     .split(/[\\/]/)
     .pop()
     .replace(/[^A-Za-z0-9._ ()+-]/g, "_")
+    .slice(-120)
+    // bug hunt 10 (2026-12-13): trimmed AFTER the cut - cutting a long name could start it with "." or a space again
     .replace(/^[.\s]+/, "")
-    .replace(/\s+$/, "")
-    .slice(-120);
+    .replace(/\s+$/, "");
   return s || "file";
 }
 
@@ -86,17 +87,23 @@ function fmtBytes(n) {
   return n >= 1048576 ? (n / 1048576).toFixed(2) + " MiB" : n >= 1024 ? (n / 1024).toFixed(1) + " KiB" : n + " B";
 }
 
+/** bug hunt 10 (2026-12-13): text going into one MANIFEST table cell / heading - a "|" or a line break in a file
+ * name or type broke the table (and a newline could add Markdown lines of its own). */
+export function mdCell(v) {
+  return String(v == null ? "" : v).replace(/[\r\n]+/g, " ").replace(/\|/g, "\\|");
+}
+
 export function manifestText(person, conversationId, uploadId, folder, f) {
   const out = [
-    "# " + f.name,
+    "# " + mdCell(f.name),
     "",
     "| | |",
     "|---|---|",
-    f.source === "agent" ? "| Source | **sent by the agent**, saved by " + person.name + "'s web page (over the Worker's agentFilesMaxMB) |" : "| Uploaded by | " + person.name + " |",
+    f.source === "agent" ? "| Source | **sent by the agent**, saved by " + mdCell(person.name) + "'s web page (over the Worker's agentFilesMaxMB) |" : "| Uploaded by | " + mdCell(person.name) + " |",
     "| Conversation ID | `" + conversationId + "` |",
     "| Upload ID | `" + uploadId + "` |",
-    "| Original name | `" + String(f.name).replace(/`/g, "'") + "` |",
-    "| Type | " + (f.type || "unknown") + " |",
+    "| Original name | `" + mdCell(String(f.name).replace(/`/g, "'")) + "` |",
+    "| Type | " + mdCell(f.type || "unknown") + " |",
     "| Size | " + f.size + " bytes (" + fmtBytes(f.size) + ") |",
     "| SHA-256 | " + (f.sha256 ? "`" + f.sha256 + "`" : "not computed (file too large to hash in the browser)") + " |",
     "| Parts | " + f.parts.length + " |",

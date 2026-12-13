@@ -11,7 +11,8 @@ import "./admin199.test.js"; // TODO-6 #199 (admin page tabs, People moved in)
 import "./admin200.test.js"; // TODO-6 #200 (agent looks on the admin page)
 import "./admin201.test.js"; // TODO-6 #201 (⚙️ Settings tab: folders, headers, artifacts, raw people.json)
 import "./adminlink.test.js";
-import "./savepause.test.js"; // bug hunt 9: /save retry pause // 2026-12-13: "(admin)" in the chat header links to admin.html
+import "./savepause.test.js";
+import "./artifactmd.test.js"; // bug hunt 10: upload names in MANIFEST.md // bug hunt 9: /save retry pause // 2026-12-13: "(admin)" in the chat header links to admin.html
 
 const R = globalThis.AgentRail;
 const T = globalThis.AgentTime;

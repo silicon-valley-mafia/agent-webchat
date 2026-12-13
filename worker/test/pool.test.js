@@ -261,3 +261,12 @@ test("TODO-6 #149 step 2: logs pool - first repo under the full limit gets new l
   assert.equal(sizeReads, 0);
   assert.equal((await logsStatus(plain)).pool, undefined);
 });
+
+test("bug hunt 16: warn level at/over the full level falls back to 90% of it, so the notice still comes", async () => {
+  const { poolWarnMB: warnOf } = await import("../src/pool.js");
+  assert.equal(warnOf({}), 4000);
+  assert.equal(warnOf({ ARTIFACT_POOL_MAX_MB: "3000" }), 2700);
+  assert.equal(warnOf({ ARTIFACT_POOL_MAX_MB: "3000", ARTIFACT_POOL_WARN_MB: "3000" }), 2700);
+  assert.equal(warnOf({ ARTIFACT_POOL_MAX_MB: "3000", ARTIFACT_POOL_WARN_MB: "2000" }), 2000);
+  assert.equal(warnOf({ ARTIFACT_POOL_WARN_MB: "4400" }), 4400);
+});

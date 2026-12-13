@@ -56,8 +56,13 @@ function numVar(v, d) {
 export function poolMaxMB(env) {
   return numVar(env && env.ARTIFACT_POOL_MAX_MB, 4500);
 }
+// Bug hunt 16 (2026-12-13): only "full at" set below the default warn (e.g. 3000 < 4000) meant no repo could ever
+// pass the warn level, so the "almost full" notice never came before uploads failed with pool_full. A warn level at
+// or above the full level now falls back to 90% of it.
 export function poolWarnMB(env) {
-  return numVar(env && env.ARTIFACT_POOL_WARN_MB, 4000);
+  const max = poolMaxMB(env);
+  const w = numVar(env && env.ARTIFACT_POOL_WARN_MB, 4000);
+  return w < max ? w : Math.floor(max * 0.9);
 }
 
 /** The repo a part / manifest goes to: the one the page names if it is in the pool; none named = the first. */

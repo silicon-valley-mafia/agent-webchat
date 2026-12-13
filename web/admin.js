@@ -3,6 +3,8 @@
  * TODO-6 #199: tabs #status / #people / #idle / #access. The People tab is web/people.js (POST /people) and works while
  * the admin window is off; the other tabs then show why they are empty instead of hiding the whole page.
  * The code comes from this browser's saved chat code (localStorage agentAccessCode) or is typed here once.
+ * TODO-6 #201: ⚙️ Settings tab (#settings, owner code only): per-person 📄 Insert-file folders and session header (the
+ * owner too), the shared header + artifacts repos, and the whole config/people.json as text (codeHashes hidden).
  * Console: AgentAdmin.state(). */
 (function (root) {
   "use strict";
@@ -45,6 +47,11 @@
     bad_access_code: "That access code was not accepted.", config_off: "The Worker has no config repo (CONFIG_BRANCH).",
     config_not_writable: "The Worker can read but not write agent-webchat-config (same one-time fix as the People page: ops App repository access or a PEOPLE_WRITE_TOKEN secret).",
     bad_hours: "Hours: 0 to 8760, or empty.", bad_look: "That value is not allowed (name up to 60, initials up to 3, colour #rrggbb, description up to 200 characters)",
+    bad_folder: "Not a folder (use owner/repo/ or owner/repo/folder/)", too_many_folders: "At most 50 folders per person.",
+    bad_header: "Header: some text, and \"every\" 0 to 1000", bad_repo: "Not a repository (owner/repo)", too_many_repos: "At most 5 artifacts repos.",
+    bad_mb: "MB: a whole number from 50 to 100000", warn_over_max: "\"Warn at\" must not be above \"full at\".",
+    bad_json: "Not valid JSON", hidden_hash_moved: "A \"(hidden)\" access-code hash can only stay under its own person",
+    changed_reload: "The file changed since you loaded it - press Load again (your edits are not saved).",
     unknown_agent: "Unknown agent", busy_try_again: "The file was changing at the same time - try again.",
     rate_limited: "Too many requests - wait a minute.", origin_not_allowed: "This page's address is not in the Worker's ALLOWED_ORIGINS."
   };
@@ -77,7 +84,33 @@
     });
     return ch;
   };
-  var TABS = ["status", "people", "agents", "idle", "access"];
+
+  // ---------- TODO-6 #201: settings helpers (worker/test/admin201.test.js) ----------
+  /** Folders typed one per line (or comma separated) -> clean list (owner/repo/folder/, ending in "/"). */
+  api.parseFolders = function (text) {
+    var out = [];
+    String(text || "").split(/[\n,]+/).forEach(function (x) {
+      x = x.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/(tree|blob)\/[^/]+\//, "/");
+      if (!x) return;
+      if (x.charAt(x.length - 1) !== "/") x += "/";
+      if (out.indexOf(x) < 0) out.push(x);
+    });
+    return out;
+  };
+  /** Header form -> what the Worker takes: "default" | null (none) | {text, every}. */
+  api.headerValue = function (mode, text, every) {
+    if (mode === "none") return null;
+    if (mode !== "own") return "default";
+    var n = String(every == null ? "" : every).trim();
+    return { text: String(text || ""), every: n === "" ? 0 : Number(n) };
+  };
+  /** Saved header -> {mode, text, every} for the form. */
+  api.headerForm = function (h) {
+    if (h === "default" || h === undefined) return { mode: "default", text: "", every: "" };
+    if (h === null) return { mode: "none", text: "", every: "" };
+    return { mode: "own", text: h.text || "", every: h.every ? String(h.every) : "" };
+  };
+  var TABS = ["status", "people", "agents", "idle", "settings", "access"];
   /** "#idle" -> "idle"; anything unknown -> "status". */
   api.tab = function (hash) { var t = String(hash || "").replace(/^#/, "").toLowerCase(); return TABS.indexOf(t) >= 0 ? t : "status"; };
   /** /health quota -> "logs 7998 of 8000 left · artifacts 8000 of 8000 left" (was raw JSON). */
@@ -196,6 +229,7 @@
     d.idle.people.forEach(function (p) { idleRow(tb, "Person: " + p.name + (p.owner ? " (owner)" : ""), "person", p.slug, p.hours, levels, p.owner); });
     filterIdle();
     paintLooks();
+    paintSettings();
     $("whotext").textContent = d.who === "admins"
       ? "ADMIN_PAGE_WHO = admins: the owner and the people ticked below. Normal codes never open it."
       : d.who === "owner" ? "ADMIN_PAGE_WHO = owner: only the owner code opens this page. Ticks below count once it is set to admins (wrangler.toml)." : "ADMIN_PAGE_WHO = off.";
@@ -284,7 +318,113 @@
     rows.forEach(function (tr, i) { tr._fill(cols[i]); });
     say("Suggested for " + rows.length + " agent(s) - check them and press Save on each row you want to keep.", "good");
   }
-  function clearAdmin() { $("lookrows").innerHTML = ""; $("idlerows").innerHTML = ""; $("adminrows").innerHTML = ""; $("whotext").textContent = ""; }
+
+  // ---------- TODO-6 #201: ⚙️ Settings ----------
+  function headerFields(box, h, ownLabel) {
+    var f = api.headerForm(h);
+    var sel = el("select");
+    [["default", ownLabel], ["none", "No header"], ["own", "Own header:"]].forEach(function (o) { sel.appendChild(new Option(o[1], o[0])); });
+    sel.value = f.mode;
+    var ta = el("textarea"); ta.rows = 3; ta.maxLength = 4000; ta.value = f.text; ta.placeholder = "Text put on top of the first message";
+    var ev = el("input"); ev.type = "number"; ev.min = "0"; ev.max = "1000"; ev.value = f.every; ev.placeholder = "0";
+    var evl = el("label", "and again every N-th message (0 = first only) "); evl.appendChild(ev);
+    var own = el("div"); own.appendChild(ta); own.appendChild(evl);
+    function sync() { own.hidden = sel.value !== "own"; }
+    sel.addEventListener("change", sync); sync();
+    var l = el("label", "Session header "); l.appendChild(sel);
+    box.appendChild(l); box.appendChild(own);
+    return function () { return api.headerValue(sel.value, ta.value, ev.value); };
+  }
+  function settingsPerson(box, p, isOwnerCode) {
+    var card = el("fieldset", null, "setperson");
+    card.appendChild(el("legend", p.name + (p.owner ? " (owner)" : "") + " · " + p.slug));
+    var useSecret = el("input"); useSecret.type = "checkbox"; useSecret.checked = p.files === null;
+    var ul = el("label"); ul.appendChild(useSecret);
+    ul.appendChild(doc.createTextNode(p.owner ? " Use the OWNER_FILES secret (no list here)" : p.secret ? " Use the ACCESS_CODES secret (no list here)" : " No folders (nothing to insert)"));
+    var ta = el("textarea"); ta.rows = Math.max(3, (p.files || []).length + 1); ta.spellcheck = false;
+    ta.placeholder = "owner/repo/folder/   - one per line (a github.com link works too)";
+    ta.value = (p.files || []).join("\n");
+    function sync() { ta.disabled = useSecret.checked; }
+    useSecret.addEventListener("change", sync); sync();
+    card.appendChild(el("div", "📄 Insert-file folders (what this person may insert into a chat)", "muted"));
+    card.appendChild(ta); card.appendChild(ul);
+    var hdr = headerFields(card, p.header, "Default (the shared header below)");
+    var b = el("button", "Save " + p.name); b.type = "button"; b.disabled = !isOwnerCode;
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      var files = useSecret.checked ? null : api.parseFolders(ta.value);
+      call({ op: "setFiles", slug: p.slug, files: files }).then(function (j) {
+        if (j.error) { b.disabled = false; say(api.why(j), "bad"); return null; }
+        return call({ op: "setHeader", scope: "person", id: p.slug, header: hdr() });
+      }).then(function (j) {
+        if (!j) return;
+        b.disabled = false;
+        if (j.error) { say(api.why(j), "bad"); return; }
+        say("Saved " + p.name + " - works within about a minute (reload the chat).", "good");
+        load();
+      });
+    });
+    var bar = el("div", null, "bar"); bar.appendChild(b); card.appendChild(bar);
+    box.appendChild(card);
+  }
+  function paintSettings() {
+    var d = st.data, box = $("setpeople"), sh = $("setshared");
+    box.innerHTML = ""; sh.innerHTML = "";
+    if (!d) return;
+    var isOwnerCode = !!(d.you && d.you.role === "owner");
+    $("setnote").textContent = isOwnerCode ? "" : "Only the owner code can change these (folders decide what the Worker may read).";
+    d.idle.people.forEach(function (p) { settingsPerson(box, p, isOwnerCode); });
+    var s = d.shared || { header: null, artifacts: [], logs: [] };
+    var hf = el("fieldset"); hf.appendChild(el("legend", "Shared session header (everyone without their own)"));
+    var hdr = headerFields(hf, s.header === null ? null : s.header, "None");
+    var hb = el("button", "Save shared header"); hb.type = "button"; hb.disabled = !isOwnerCode;
+    hb.addEventListener("click", function () {
+      var v = hdr(); if (v === "default") v = null;
+      hb.disabled = true;
+      call({ op: "setHeader", scope: "global", header: v }).then(function (j) { hb.disabled = false; if (j.error) say(api.why(j), "bad"); else { say("Saved.", "good"); load(); } });
+    });
+    hf.appendChild(el("div", null, "bar")).appendChild(hb);
+    sh.appendChild(hf);
+    var af = el("fieldset"); af.appendChild(el("legend", "Uploads go to (artifacts repos, in order, max 5)"));
+    var ta = el("textarea"); ta.rows = Math.max(2, s.artifacts.length + 1); ta.spellcheck = false; ta.value = s.artifacts.join("\n"); ta.placeholder = "owner/repo - one per line";
+    af.appendChild(ta);
+    function num(label, v) { var i = el("input"); i.type = "number"; i.min = "50"; i.max = "100000"; i.value = v == null ? "" : v; var l = el("label", label + " "); l.appendChild(i); af.appendChild(l); return i; }
+    var mx = num("A repo counts as full at (MB)", s.artifactsMaxMB), wn = num("Warn when every repo is over (MB)", s.artifactsWarnMB);
+    var ab = el("button", "Save artifacts repos"); ab.type = "button"; ab.disabled = !isOwnerCode;
+    ab.addEventListener("click", function () {
+      ab.disabled = true;
+      var list = ta.value.split(/[\n,]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      call({ op: "setRepos", artifacts: list, artifactsMaxMB: mx.value, artifactsWarnMB: wn.value }).then(function (j) { ab.disabled = false; if (j.error) say(api.why(j), "bad"); else { say("Saved.", "good"); load(); } });
+    });
+    af.appendChild(el("div", null, "bar")).appendChild(ab);
+    if (s.logs && s.logs.length) af.appendChild(el("p", "Logs repos (change in the file below): " + s.logs.join(", "), "muted"));
+    sh.appendChild(af);
+    $("rawload").disabled = !isOwnerCode;
+  }
+  var raw = { sha: null };
+  function rawLoad() {
+    $("rawload").disabled = true;
+    call({ op: "getRaw" }).then(function (j) {
+      $("rawload").disabled = false;
+      if (j.error) { say(api.why(j), "bad"); return; }
+      raw.sha = j.sha; $("rawtext").value = j.text; $("rawtext").hidden = false; $("rawsave").disabled = false; $("rawcheck").textContent = "";
+    });
+  }
+  function rawCheck() {
+    try { var v = JSON.parse($("rawtext").value); $("rawcheck").textContent = v && typeof v === "object" && !Array.isArray(v) ? "✓ valid JSON" : "✗ must be one { ... } object"; }
+    catch (e) { $("rawcheck").textContent = "✗ " + e.message; }
+  }
+  function rawSave() {
+    if (!root.confirm("Save the whole config/people.json? (One commit; GitHub keeps the old version.)")) return;
+    $("rawsave").disabled = true;
+    call({ op: "setRaw", text: $("rawtext").value, sha: raw.sha }).then(function (j) {
+      $("rawsave").disabled = false;
+      if (j.error) { say(api.why(j), "bad"); return; }
+      say("Saved (commit " + String(j.commit || "").slice(0, 8) + ") - works within about a minute.", "good");
+      rawLoad(); load();
+    });
+  }
+  function clearAdmin() { $("setpeople").innerHTML = ""; $("setshared").innerHTML = ""; $("lookrows").innerHTML = ""; $("idlerows").innerHTML = ""; $("adminrows").innerHTML = ""; $("whotext").textContent = ""; }
   function load() {
     if (!code()) { $("asignin").hidden = false; return Promise.resolve(); }
     var h = base ? root.fetch(base + "/health?quota=1&repos=1").then(function (r) { return r.json(); }).catch(function () { return { ok: false }; }) : Promise.resolve({});
@@ -323,6 +463,9 @@
   $("areload").addEventListener("click", function () { say(""); load(); });
   $("idlefind").addEventListener("input", filterIdle);
   $("lookfill").addEventListener("click", fillLooks);
+  $("rawload").addEventListener("click", rawLoad);
+  $("rawsave").addEventListener("click", rawSave);
+  $("rawtext").addEventListener("input", rawCheck);
   root.addEventListener("hashchange", showTab);
   showTab();
   setInterval(function () {

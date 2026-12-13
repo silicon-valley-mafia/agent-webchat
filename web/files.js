@@ -120,7 +120,11 @@
       if (zip && zip.length <= lim.maxBytes) {
         return { mode: "zip", reason: reason, items: [{ name: name + ".zip", type: "application/zip", blob: new Blob([zip], { type: "application/zip" }) }] };
       }
-      var chunk = lim.maxBytes - 1024; // room for the zip headers
+      // bug hunt 18 (2026-12-13): the zip headers hold the part name twice (local + central) plus 98 fixed bytes. A flat
+      // 1024 was too little for long names (e.g. 200 CJK characters = 600 UTF-8 bytes), so a part went over maxBytes.
+      var w = Math.max(2, String(lim.maxParts).length); // n > maxParts is skipped below, so n never has more digits
+      var nameBytes = new TextEncoder().encode(name).length + 7 + 2 * w; // ".partNNofNN"
+      var chunk = Math.max(1, lim.maxBytes - 98 - 2 * nameBytes);
       var n = Math.ceil(file.size / chunk);
       if (n > lim.maxParts) return { mode: "skip", reason: reason + "; it would need " + n + " messages (limit " + lim.maxParts + ")", items: [] };
       var items = [], chain = Promise.resolve();

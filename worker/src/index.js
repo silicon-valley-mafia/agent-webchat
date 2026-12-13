@@ -174,10 +174,12 @@ export function people(env) {
     for (const [code, v] of Object.entries(parsed || {})) {
       if (!code) continue;
       if (typeof v === "string") out.push({ code, name: v, admin: false });
-      else if (v && typeof v === "object") out.push({ code, name: v.name || "user", admin: !!v.admin });
+      else if (v && typeof v === "object") out.push({ code, name: v.name || "user", admin: !!v.admin, ...(typeof v.slug === "string" && /^[a-z0-9-]{1,24}$/.test(v.slug) ? { id: v.slug } : {}) });
     }
   }
-  return out.map((p) => ({ ...p, slug: slugify(p.name) }));
+  // agent review W8 (owner yes 2026-12-14): a person's identity (slug = log folder, history, prefs) is the people.json
+  // key, which no longer changes on rename and is never reused after a removal; v.slug carries it here.
+  return out.map(({ id, ...p }) => ({ ...p, slug: id || slugify(p.name) }));
 }
 
 /** Constant-time over every configured code (no early exit). */

@@ -219,9 +219,9 @@ export async function configEnv(env, cfg, code) {
     for (const [slug, e] of hashed) if (sameText(h, e.codeHash) && !hit) hit = [slug, e]; // no early exit
     if (hit && !taken.has(hit[0])) {
       const [slug, e] = hit;
-      const name = e.name && slugify(e.name) === slug ? e.name : slug;
+      const name = e.name || slug; // W8: the key is the identity, the name is only shown
       const codes = parseJson(env.ACCESS_CODES) || {};
-      codes[code] = { name, agents: Array.isArray(e.agents) ? e.agents : [] };
+      codes[code] = { name, slug, agents: Array.isArray(e.agents) ? e.agents : [] };
       out.ACCESS_CODES = JSON.stringify(codes);
     }
   }

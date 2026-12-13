@@ -223,3 +223,42 @@ test("W9: /health ownerCheck on/off (never which secret); admin attention warns 
   assert.match(items[0].text, /ownership check is OFF/);
   assert.equal(JSON.parse(JSON.stringify(A.attention({}, { ok: true, ownerCheck: "on" }, null, Date.now()))).length, 0);
 });
+
+// Agent review W8 (owner yes 2026-12-14, "if you can do it on your own"): ids are stable on rename and never reused.
+test("W8: removed id retired; same name again gets -2; rename keeps the id; duplicates refused", async () => {
+  const { applyChange } = await import("../src/peopleadmin.js");
+  const ctx = { taken: new Set(["deepesh"]), agentIds: ["github"] };
+  const P = (name) => ({ name, agents: ["github"] });
+  let r = applyChange({ people: {} }, { op: "save", person: P("Ravi Kumar"), codeHash: "a".repeat(64) }, ctx);
+  assert.equal(r.slug, "ravi-kumar");
+  assert.equal(applyChange(r.raw, { op: "save", person: P("ravi  kumar"), codeHash: "b".repeat(64) }, ctx).error, "exists", "same name refused");
+  // rename keeps the id
+  const ren = applyChange(r.raw, { op: "save", slug: "ravi-kumar", person: P("Ravi K") }, ctx);
+  assert.equal(ren.slug, "ravi-kumar");
+  assert.equal(ren.raw.people["ravi-kumar"].name, "Ravi K");
+  assert.equal("ravi-k" in ren.raw.people, false);
+  // someone new called "Ravi Kumar" while the renamed one (id ravi-kumar, name Ravi K) exists -> own id
+  const other = applyChange(ren.raw, { op: "save", person: P("Ravi Kumar"), codeHash: "c".repeat(64) }, ctx);
+  assert.equal(other.slug, "ravi-kumar-2");
+  // and nobody may take the renamed person's new name
+  assert.equal(applyChange(ren.raw, { op: "save", person: P("Ravi K"), codeHash: "d".repeat(64) }, ctx).error, "exists");
+  // remove -> retired; same name later = new id, never the old one
+  const rm = applyChange(r.raw, { op: "remove", slug: "ravi-kumar" }, ctx);
+  assert.match(rm.raw.retired["ravi-kumar"], /^\d{4}-\d{2}-\d{2}$/);
+  const again = applyChange(rm.raw, { op: "save", person: P("Ravi Kumar"), codeHash: "e".repeat(64) }, ctx);
+  assert.equal(again.slug, "ravi-kumar-2");
+  assert.equal(applyChange(again.raw, { op: "remove", slug: "ravi-kumar-2" }, ctx).raw.retired["ravi-kumar"] !== undefined, true, "old retirements kept");
+  // a long name keeps 24 chars with the suffix
+  const long = applyChange({ people: {}, retired: { "abcdefghijklmnopqrstuvwx": "2026-01-01" } }, { op: "save", person: P("abcdefghijklmnopqrstuvwxyz"), codeHash: "f".repeat(64) }, ctx);
+  assert.equal(long.slug, "abcdefghijklmnopqrstuv-2");
+  assert.equal(applyChange({ people: {} }, { op: "save", person: P("Deepesh"), codeHash: "a".repeat(64) }, ctx).error, "name_in_secret");
+});
+
+test("W8: a file person signs in with their id, shown with their name (rename-safe)", async () => {
+  const { people } = await import("../src/index.js");
+  const list = people({ ACCESS_CODE: "o", OWNER_NAME: "Deepesh", ACCESS_CODES: JSON.stringify({ c1: { name: "Ravi K", slug: "ravi-kumar" }, c2: { name: "Asha" }, c3: { name: "X", slug: "../bad" } }) });
+  assert.deepEqual(list.map((p) => [p.name, p.slug]), [["Deepesh", "deepesh"], ["Ravi K", "ravi-kumar"], ["Asha", "asha"], ["X", "x"]]);
+  assert.equal(list.some((p) => "id" in p), false);
+  const main = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  assert.ok(main.includes("codes[code] = { name, slug, agents:"));
+});

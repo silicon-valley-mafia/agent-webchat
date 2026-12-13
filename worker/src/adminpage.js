@@ -383,7 +383,9 @@ export function adminView(raw, env, registry) {
     seen.add(slug);
     const rawE = isObj(r.people) && isObj(r.people[slug]) ? r.people[slug] : {};
     people.push({ slug, name: e.name || slug, hours: e.idleExpireHours, adminPage: rawE.adminPage === true, inFile: !!e.codeHash, owner: slug === ownerSlug,
-      files: Array.isArray(e.files) ? e.files : null, header: "header" in e ? e.header : "default" });
+      files: Array.isArray(e.files) ? e.files : null, header: "header" in e ? e.header : "default",
+      // TODO-6 #202: for the Status tab's "Needs attention" card (code end day; null agents = not limited in the file)
+      expires: e.expires || null, agents: Array.isArray(e.agents) ? e.agents.length : null });
   }
   for (const p of secretPeople(env)) {
     if (seen.has(p.slug)) continue;

@@ -215,12 +215,12 @@ function b64decode(b64) {
   return new TextDecoder().decode(bytes);
 }
 
-/** -> {raw, sha} (sha null = file missing) | {error, status} */
-export async function readPeopleFile(env) {
+/** -> {raw, sha} (sha null = file missing) | {error, status}. ref = a commit sha (admin page "restore"); default the branch. */
+export async function readPeopleFile(env, ref) {
   const w = cfgWhere(env);
   let r;
   try {
-    r = await gh(env, contentsUrl(w) + "?ref=" + encodeURIComponent(w.branch));
+    r = await gh(env, contentsUrl(w) + "?ref=" + encodeURIComponent(ref || w.branch));
   } catch (e) {
     return { error: "config_unreachable", status: 502 };
   }
@@ -233,6 +233,22 @@ export async function readPeopleFile(env) {
   } catch (e) {
     return { error: "config_bad_json", status: 409 };
   }
+}
+
+/** Admin page (2026-12-13): the last changes of people.json -> {items: [{sha, at, message, by}]} | {error, status}. */
+export async function peopleHistory(env, n = 15) {
+  const w = cfgWhere(env);
+  let r;
+  try {
+    r = await gh(env, "https://api.github.com/repos/" + w.repo + "/commits?path=" + encodeURIComponent(w.path) +
+      (w.branch ? "&sha=" + encodeURIComponent(w.branch) : "") + "&per_page=" + n);
+  } catch (e) {
+    return { error: "config_unreachable", status: 502 };
+  }
+  if (!r.ok) return { error: "config_read_" + r.status, status: 502 };
+  const j = await r.json().catch(() => []);
+  return { items: (Array.isArray(j) ? j : []).map((c) => ({ sha: c.sha, at: (c.commit && c.commit.committer && c.commit.committer.date) || "",
+    message: String((c.commit && c.commit.message) || "").split("\n")[0].slice(0, 200), by: (c.author && c.author.login) || (c.commit && c.commit.author && c.commit.author.name) || "" })) };
 }
 
 /** -> {commit} | {conflict:true} | {error, status} */

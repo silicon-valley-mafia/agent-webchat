@@ -115,6 +115,8 @@ export function agentRegistry(env) {
       ...(v.identityHeader === true ? { identityHeader: true } : {}),
       // TODO #56c: the agent's colour (config repo "color": "#rrggbb"); used by the page for group columns and accents
       ...(typeof v.color === "string" && /^#[0-9a-fA-F]{6}$/.test(v.color.trim()) ? { color: v.color.trim().toLowerCase() } : {}),
+      // 2026-12-13: per-agent bubble colours (admin page 🎨 Agent looks)
+      ...Object.fromEntries(["userColor", "bubbleColor", "textColor"].filter((k) => typeof v[k] === "string" && /^#[0-9a-fA-F]{6}$/.test(v[k].trim())).map((k) => [k, v[k].trim().toLowerCase()])),
     };
     if (id === defId) out.unshift(a);
     else out.push(a);
@@ -270,6 +272,7 @@ export const publicAgent = (a) => {
   if (a.starters && a.starters.length) p.starters = a.starters.slice(); // TODO #45
   if (a.plans) p.plans = true; // TODO #46
   if (a.color) p.color = a.color; // TODO #56c
+  for (const k of ["userColor", "bubbleColor", "textColor"]) if (a[k]) p[k] = a[k]; // 2026-12-13 per-agent bubble colours
   return p;
 };
 

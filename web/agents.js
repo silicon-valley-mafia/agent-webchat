@@ -79,7 +79,44 @@
     return c;
   }
 
-  var api = { pathOf: pathOf, agentFor: agentFor, convOf: convOf, convOfUrl: convOfUrl, remember: remember, arrange: arrange, defaultOf: defaultOf, move: move };
+  /* ---- 2026-12-13: per-agent bubble colours (admin page 🎨; pure, tested in worker/test/admincolors.test.js) ---- */
+  var HEX = /^#[0-9a-fA-F]{6}$/;
+  /** The colours of one agent that the page uses, or null: {accent?, user?, bubble?, text?}. agentColors: false = none. */
+  function palette(a) {
+    if (!a || cfg.agentColors === false) return null;
+    var p = {};
+    if (HEX.test(a.color || "")) p.accent = a.color.toLowerCase();
+    if (HEX.test(a.userColor || "")) p.user = a.userColor.toLowerCase();
+    if (HEX.test(a.bubbleColor || "")) p.bubble = a.bubbleColor.toLowerCase();
+    if (HEX.test(a.textColor || "")) p.text = a.textColor.toLowerCase();
+    return p.user || p.bubble || p.text ? p : null; // the accent alone keeps its old, small use (#56c)
+  }
+  /** Readable text on a background: near-black on light colours, white on dark ones (WCAG relative luminance). */
+  function readableOn(bg) {
+    if (!HEX.test(bg || "")) return "#ffffff";
+    var c = [1, 3, 5].map(function (i) {
+      var v = parseInt(bg.substr(i, 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    var L = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    return L > 0.4 ? "#111827" : "#ffffff";
+  }
+  /** Put a palette into Web Chat styleOptions o (after the skin, so the agent's own colours win). */
+  function paletteStyle(p, o) {
+    if (!p || !o) return o;
+    if (p.user) {
+      o.bubbleFromUserBackground = p.user; o.bubbleFromUserBorderColor = p.user;
+      o.bubbleFromUserTextColor = readableOn(p.user);
+    }
+    if (p.bubble) {
+      o.bubbleBackground = p.bubble; o.bubbleBorderColor = p.bubble;
+      o.bubbleTextColor = p.text || readableOn(p.bubble);
+    } else if (p.text) o.bubbleTextColor = p.text;
+    if (p.accent) { o.botAvatarBackgroundColor = p.accent; o.suggestedActionBorderColor = p.accent; o.suggestedActionTextColor = p.accent; }
+    return o;
+  }
+  var api = { pathOf: pathOf, agentFor: agentFor, convOf: convOf, convOfUrl: convOfUrl, remember: remember, arrange: arrange, defaultOf: defaultOf, move: move,
+    palette: palette, readableOn: readableOn, paletteStyle: paletteStyle };
   root.AgentAgents = api;
   var doc = root.document;
   if (!doc || !root.fetch || cfg.multiAgent === false) return;
@@ -135,6 +172,12 @@
     var de = doc.documentElement, col = cfg.agentColors !== false && /^#[0-9a-fA-F]{6}$/.test(a.color || "") ? a.color : "";
     if (col) { de.style.setProperty("--aw-agent", col); de.classList.add("aw-agentcolor"); }
     else { de.style.removeProperty("--aw-agent"); de.classList.remove("aw-agentcolor"); }
+    // 2026-12-13 (owner: individual colours per agent, set on the admin page 🎨): bubble colours for this agent's chats.
+    // app.js styleOptions applies cfg.agentPalette; a change re-renders the open chat in place (same connection).
+    var pal = palette(a), was = JSON.stringify(cfg.agentPalette || null);
+    cfg.agentPalette = pal;
+    if (was !== JSON.stringify(pal) && root.__agentWebchat && typeof root.__agentWebchat.applyTheme === "function")
+      setTimeout(function () { try { root.__agentWebchat.applyTheme(); } catch (e) { /* the next render picks it up */ } }, 0);
     paintPicker();
   }
 

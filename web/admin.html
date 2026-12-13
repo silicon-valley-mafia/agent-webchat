@@ -25,6 +25,14 @@
     #lookrows input[type="color"] { width: 3em; padding: 2px; vertical-align: middle; }
     #lookrows .sw { display: inline-block; width: 4px; height: 1.4em; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
     #lookrows tr.changed td:first-child { font-weight: 700; }
+    #lookrows details.bubbles { margin-top: 4px; font-size: 13px; }
+    #lookrows details.bubbles label.bc { display: block; margin: 3px 0; white-space: nowrap; }
+    #lookrows .pv { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+    #lookrows .pv span { display: inline-block; padding: 4px 10px; border-radius: 10px; max-width: 14em; }
+    #lookrows .pv .pvu { align-self: flex-end; }
+    #lookrows .pv .pva { align-self: flex-start; }
+    fieldset.repos select { max-width: 100%; }
+    table.hist td { padding: 3px 6px; vertical-align: top; font-size: 13px; }
     [data-panel="settings"] textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 13px; margin: 6px 0; }
     [data-panel="settings"] input[type="number"] { width: 7em; }
     [data-panel="settings"] label { display: block; margin: 6px 0; }
@@ -149,7 +157,7 @@
         <section class="card">
           <h2>🧾 The whole file as text (advanced)</h2>
           <p class="muted">Everything in config/people.json, for keys the forms above don't cover. Access-code hashes show as "(hidden)" and are kept when saved. Saving is refused if the file changed since you pressed Load. Every save is one commit, so GitHub keeps the old versions.</p>
-          <div class="bar"><button type="button" id="rawload">Load</button> <button type="button" id="rawsave" class="primary" disabled>Save</button> <span id="rawcheck" class="muted"></span></div>
+          <div class="bar"><button type="button" id="rawload">Load</button> <button type="button" id="rawdl" title="Save a copy of config/people.json on this device (access-code hashes hidden)">⬇ Download copy</button> <button type="button" id="rawsave" class="primary" disabled>Save</button> <span id="rawcheck" class="muted"></span></div>
           <textarea id="rawtext" rows="24" spellcheck="false" hidden></textarea>
         </section>
       </div>

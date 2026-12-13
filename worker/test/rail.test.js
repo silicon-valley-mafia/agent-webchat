@@ -10,6 +10,7 @@ import "./admin198.test.js"; // TODO-6 #198 (admin page)
 import "./admin199.test.js"; // TODO-6 #199 (admin page tabs, People moved in)
 import "./admin200.test.js"; // TODO-6 #200 (agent looks on the admin page)
 import "./admin201.test.js"; // TODO-6 #201 (⚙️ Settings tab: folders, headers, artifacts, raw people.json)
+import "./adminrepos.test.js"; // 2026-12-13: per-agent colours, Repos card, history + restore
 import "./adminlink.test.js";
 import "./savepause.test.js";
 import "./artifactmd.test.js";

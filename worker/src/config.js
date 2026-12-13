@@ -86,6 +86,8 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
  * TODO #53: non-secret agent settings. {"spark": {"name","description","initials","num","routes","secretName","starters","plans"}}.
  * A "secret" key is ignored on purpose: Direct Line secrets stay Worker secrets; "secretName" says which one.
  */
+/** Extra per-agent colours (admin page 🎨): userColor = your bubbles, bubbleColor = the agent's bubbles, textColor = its text. */
+export const AGENT_COLOR_KEYS = ["userColor", "bubbleColor", "textColor"];
 function normAgents(raw) {
   const out = {};
   if (!isObj(raw)) return out;
@@ -100,6 +102,8 @@ function normAgents(raw) {
     if (typeof v.plans === "boolean") a.plans = v.plans;
     if (typeof v.identityHeader === "boolean") a.identityHeader = v.identityHeader; // TODO #62 (per agent, default off)
     if (typeof v.color === "string" && COLOR_RE.test(v.color.trim())) a.color = v.color.trim().toLowerCase(); // TODO #56c
+    // 2026-12-13 (owner: "individual colours for agents"): your bubble, the agent's bubble, the agent's text
+    for (const k of AGENT_COLOR_KEYS) if (typeof v[k] === "string" && COLOR_RE.test(v[k].trim())) a[k] = v[k].trim().toLowerCase();
     if (typeof v.secretName === "string" && SECRET_NAME_RE.test(v.secretName)) a.secretName = v.secretName;
     const ih = normHours(v.idleExpireHours); // TODO-6 #195: idle limit for chats with this agent (hours, 0 = never)
     if (ih !== undefined) a.idleExpireHours = ih;

@@ -61,7 +61,7 @@ jobs:
           echo "Admin page on until $(date -u -d @$((until / 1000)) +%FT%TZ) ($m min)"
       - name: Turn on
         if: steps.d.outputs.do == 'on' && env.CF_TOKEN != ''
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3 (pinned, agent review W26 2026-12-13)
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -69,7 +69,7 @@ jobs:
           command: deploy --var ADMIN_UNTIL:${{ steps.d.outputs.until }}
       - name: Turn off
         if: steps.d.outputs.do == 'off' && env.CF_TOKEN != ''
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3 (pinned, agent review W26 2026-12-13)
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

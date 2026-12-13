@@ -162,6 +162,9 @@ export function dataUriBytes(u) {
 }
 
 /** Create-only PUT of base64 content (no sha sent, so an existing path = 422 = already saved). */
+// agent review W22 (2026-12-13): errors that will never succeed on retry - one such file must not block the chat's log.
+export const PERMANENT_WRITE = /^github_write_(400|404|413|422)$/;
+
 async function putB64(env, repo, token, path, b64, message, budget) {
   const body = JSON.stringify({ message, content: b64 });
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -258,6 +261,7 @@ export async function saveAgentFiles(env, msg, index, folder, label, budget, sta
     const sha256 = await sha256Hex(bytes);
     const r = await putB64(env, pick.repo, token, path, toBase64(bytes), label + " #" + index + " file " + (k + 1), budget);
     if (r.error === "budget") return { defer: true };
+    if (r.error && PERMANENT_WRITE.test(r.error)) { infos[k] = { notSaved: "GitHub refused the file (" + r.error + ")" }; continue; } // W22
     if (r.error) return { error: r.error };
     infos[k] = { saved: { repo: pick.repo, path, bytes: bytes.length, sha256 } };
   }

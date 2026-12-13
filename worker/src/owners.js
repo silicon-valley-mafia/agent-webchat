@@ -12,9 +12,12 @@
  */
 
 const cache = new Map(); // conversationId -> owner id ("" = no record)
+const noRecordAt = new Map(); // conversationId -> when "" was cached (agent review W10: "" expires)
+export const NO_RECORD_TTL_MS = 60000;
 const CACHE_MAX = 2000;
 
 export function _resetOwnerCache() {
+  noRecordAt.clear();
   cache.clear();
 }
 
@@ -33,9 +36,10 @@ export function ownerPath(conversationId) {
   return "owners/" + String(conversationId).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120) + ".json";
 }
 
-function remember(conversationId, owner) {
-  if (cache.size >= CACHE_MAX) cache.clear();
+function remember(conversationId, owner, now = Date.now()) {
+  if (cache.size >= CACHE_MAX) { cache.clear(); noRecordAt.clear(); }
   cache.set(conversationId, owner);
+  if (owner === "") noRecordAt.set(conversationId, now); else noRecordAt.delete(conversationId);
 }
 
 function url(env, path, repo) {
@@ -100,8 +104,11 @@ export function oldLogRepos(env) {
  * (TODO #52 part 2: owner records are not copied when the logs repo is switched). An older repo that can't be read
  * counts as "no record there"; the current one must be readable (fail closed, as before).
  */
-export async function readOwner(env, conversationId) {
-  if (cache.has(conversationId)) return cache.get(conversationId);
+export async function readOwner(env, conversationId, now = Date.now()) {
+  if (cache.has(conversationId)) {
+    const v = cache.get(conversationId);
+    if (v !== "" || now - (noRecordAt.get(conversationId) || 0) < NO_RECORD_TTL_MS) return v;
+  }
   const repos = [env.LOG_REPO].concat(oldLogRepos(env));
   for (let i = 0; i < repos.length; i++) {
     let r;
@@ -121,10 +128,10 @@ export async function readOwner(env, conversationId) {
     let j = null;
     try { j = JSON.parse(await r.text()); } catch (e) { j = null; }
     const owner = j && typeof j.owner === "string" ? j.owner : "";
-    remember(conversationId, owner);
+    remember(conversationId, owner, now);
     return owner;
   }
-  remember(conversationId, "");
+  remember(conversationId, "", now);
   return "";
 }
 

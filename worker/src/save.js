@@ -108,5 +108,6 @@ export async function saveExport(env, exp, person) {
     url: "https://github.com/" + env.LOG_REPO + "/blob/" + encodeURIComponent(branch) + "/" + path.split("/").map(encodeURIComponent).join("/"),
     commit: r.commit,
     messages: messagesOf(exp.markdown),
+    ...(exp.partial ? { partial: true } : {}), // agent review W23
   };
 }

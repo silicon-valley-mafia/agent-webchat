@@ -152,6 +152,8 @@ export const AGENT_SESSION_RE = /^logs\/(\d{1,3})\/(\d{4}-\d{2}-\d{2})\/(\d{4})-
 export const WRITE_BUDGET = 40;
 /** Direct Line pages read per request (one subrequest each). Was 5; long conversations could stop being logged. */
 export const DL_MAX_PAGES = 10;
+/** agent review W23: first line of an /export (Download / Save) that hit DL_MAX_PAGES. */
+export const PARTIAL_NOTE = "> ⚠ Incomplete: this conversation is longer than the Worker reads in one go (" + DL_MAX_PAGES + " Direct Line pages) - the newest messages may be missing.";
 /** Subrequests one /log call may use in total (Direct Line reads + GitHub writes); 2 spare below the 50 limit. */
 export const SUBREQUEST_BUDGET = 48;
 
@@ -650,7 +652,13 @@ async function handleExport(env, origin, person, body) {
       thinking = res.thinking.length;
     }
   }
-  return json({ markdown: out, filename, folder, thinking }, 200, origin);
+  const res = { markdown: out, filename, folder, thinking };
+  // agent review W23 (2026-12-13): more than DL_MAX_PAGES Direct Line pages -> say so in the file and the answer
+  if (c.meta && c.meta.complete === false) {
+    res.partial = true;
+    res.markdown = PARTIAL_NOTE + "\n\n" + out;
+  }
+  return json(res, 200, origin);
 }
 
 async function handleHistory(env, origin, person, body) {

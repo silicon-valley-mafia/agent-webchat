@@ -192,6 +192,18 @@
   api.QUIET = ["idlefind", "pfind", "psort", "acode", "code"];
   /** Does an input event on this field make its tab "unsaved"? */
   api.counts = function (id, tag) { return /^(INPUT|TEXTAREA|SELECT)$/i.test(String(tag || "")) && api.QUIET.indexOf(String(id || "")) < 0; };
+  /** agent review W20 (2026-12-13): Pure. `painted` / `now` = {fieldKey: value} snapshots of the admin rows (just
+   * after the last redraw / just before the next one); field keys are "<box>|<row>|<n>". -> the fields the owner
+   * changed since the redraw, except those in the row whose Save caused this reload (`savedRow` = "<box>|<row>"). */
+  api.keptEdits = function (painted, now, savedRow) {
+    var out = {};
+    Object.keys(now || {}).forEach(function (k) {
+      if (!painted || !(k in painted) || painted[k] === now[k]) return;
+      if (savedRow && k.indexOf(savedRow + "|") === 0) return;
+      out[k] = now[k];
+    });
+    return out;
+  };
   /** Question to ask before leaving tab `from` (or closing the page when to = ""), or "" when nothing is unsaved. */
   api.leaveText = function (dirty, from, to) {
     if (!dirty || !dirty[from] || from === to) return "";
@@ -672,6 +684,40 @@
       rawLoad(); load();
     });
   }
+  // agent review W20 (2026-12-13): a Save on one row reloads everything; unsaved edits in the OTHER rows (incl. the
+  // 🎨 "Suggest" colours you are asked to save one by one) are put back after the redraw.
+  var EDIT_BOXES = ["lookrows", "idlerows", "adminrows", "setpeople", "setshared"];
+  var painted = {}, savedRow = "";
+  function rowName(row) { var f = row && row.firstElementChild; return f ? String(f.textContent || "").trim().slice(0, 80) : ""; }
+  function rowOf(node, box) { var r = node.closest ? node.closest("tr,fieldset") : null; return r && box.contains(r) ? r : box; }
+  function eachField(fn) {
+    EDIT_BOXES.forEach(function (id) {
+      var box = $(id), seen = {};
+      if (!box) return;
+      [].forEach.call(box.querySelectorAll("input,select,textarea"), function (c) {
+        var rk = id + "|" + rowName(rowOf(c, box));
+        seen[rk] = seen[rk] || 0;
+        fn(rk + "|" + seen[rk]++, c);
+      });
+    });
+  }
+  function fieldValue(c) { return c.type === "checkbox" || c.type === "radio" ? (c.checked ? "1" : "0") : String(c.value); }
+  function snapshot() { var o = {}; eachField(function (k, c) { o[k] = fieldValue(c); }); return o; }
+  function putBack(keep) {
+    var n = 0;
+    eachField(function (k, c) {
+      if (!(k in keep)) return;
+      if (c.type === "checkbox" || c.type === "radio") c.checked = keep[k] === "1"; else c.value = keep[k];
+      ["change", "input"].forEach(function (ev) { try { c.dispatchEvent(new Event(ev, { bubbles: true })); } catch (e) {} });
+      n++;
+    });
+    return n;
+  }
+  doc.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== "BUTTON") return;
+    EDIT_BOXES.forEach(function (id) { var box = $(id); if (box && box.contains(t)) savedRow = id + "|" + rowName(rowOf(t, box)); });
+  }, true);
   function clearAdmin() { $("setpeople").innerHTML = ""; $("setshared").innerHTML = ""; $("lookrows").innerHTML = ""; $("idlerows").innerHTML = ""; $("adminrows").innerHTML = ""; $("whotext").textContent = ""; }
   function load() {
     if (!code()) { $("asignin").hidden = false; return Promise.resolve(); }
@@ -699,8 +745,12 @@
       st.adminErr = "";
       st.data = j;
       st.until = j.until;
+      var keep = api.keptEdits(painted, snapshot(), savedRow); // W20
+      savedRow = "";
       paint();
       st.dirty = {}; // everything was redrawn from the saved file (#204)
+      painted = snapshot();
+      if (putBack(keep)) say("Saved. Your unsaved changes in other rows are kept - save them too.", "good"); // marks their tab again (#204)
       showTab();
     });
   }

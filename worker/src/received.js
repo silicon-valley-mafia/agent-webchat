@@ -215,6 +215,9 @@ export async function saveAgentFiles(env, msg, index, folder, label, budget, sta
       if (!bytes) { infos[k] = { notSaved: "inline data could not be read" }; continue; }
       if (bytes.length > max) { infos[k] = { notSaved: "file is " + fmtMB(bytes.length) + ", over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)", tooBig: true }; continue; }
     } else {
+      // Bug hunt 15 (2026-12-13): an http:// link on an allowed host was refused (right) but logged as "host ... is not
+      // on the allowed list" (wrong reason). Say what it is: only https links are downloaded.
+      if (/^http:\/\//i.test(url)) { infos[k] = { notSaved: "plain http link (only https links are downloaded)" }; continue; }
       if (!hostAllowed(env, url)) {
         let host = "";
         try { host = new URL(url).hostname; } catch (e) {}

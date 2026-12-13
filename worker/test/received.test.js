@@ -291,3 +291,15 @@ test("#87 dataUriBytes: percent escapes are raw bytes; plain text and emoji stay
   assert.equal(new TextDecoder().decode(dataUriBytes("data:,a%20%F0%9F%98%80😀")), "a 😀😀");
   assert.equal(new TextDecoder().decode(dataUriBytes("data:,100%")), "100%", "a lone % stays as text");
 });
+
+test("bug hunt 15: an http:// link (even on botframework.com) is logged as 'plain http link', never fetched", async () => {
+  A = acts([{ contentType: "application/pdf", name: "plain.pdf", contentUrl: "http://directline.botframework.com/attachments/Conv-87-in/p/0?t=SECRET-DL-TOKEN" }]);
+  mockFetch();
+  const j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
+  assert.equal(j.agentFiles.saved, 0);
+  const t = text(puts.find((p) => p.path === FOLDER + "/0002-014009-agent.md"));
+  assert.match(t, /plain\.pdf.*not saved: plain http link \(only https links are downloaded\)/);
+  assert.ok(!/plain\.pdf.*not on the allowed list/.test(t));
+  assert.ok(!downloads.some((u) => u.startsWith("http://")), "never fetched");
+  assert.ok(!puts.some((p) => JSON.stringify(p.body).includes("SECRET")));
+});

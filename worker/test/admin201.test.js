@@ -87,7 +87,7 @@ test("#201 pure: adminView shows files / header per person and the shared settin
   assert.deepEqual([d.files, d.header, d.owner], [["o/r/d/"], null, true]);
   assert.deepEqual([ra.files, ra.header], [null, "default"]);
   assert.deepEqual(v.shared, { header: { text: "S", every: 0 }, artifacts: ["o/a1"], artifactsMaxMB: 4500, artifactsWarnMB: null, logs: ["o/l"],
-    oldLogs: [], envLogs: "", envArtifacts: "" }); // + 2026-12-13 Repos card
+    oldLogs: [], envLogs: "", envArtifacts: "", uploadDefaultMB: null, envUploadDefaultMB: 100 }); // + 2026-12-13 Repos card, + W5b upload cap
 });
 
 // ---------- through main.js ----------

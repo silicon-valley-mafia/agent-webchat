@@ -31,7 +31,7 @@
  */
 import worker, { identify, rateLimited, json, people, slugify, oldLogRepos, createOnly, localParts, CONV_RE, fetchActivities } from "./index.js";
 import { fileRequest } from "./repofile.js";
-import { loadConfig, configEntry, personHeader, SECRET_NAME_RE } from "./config.js";
+import { loadConfig, configEntry, personHeader, SECRET_NAME_RE, uploadDefaultMB, envUploadDefaultMB, DEFAULT_PERSON_UPLOAD_MB } from "./config.js";
 import { saveEnabled, saveExport } from "./save.js";
 import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
@@ -481,20 +481,16 @@ export function uploadRules(env, code, person, cfg) {
   const c = configEntry(cfg, person) || {};
   if (personRole(env, code, person, cfg) === "readOnly") return { on: false, why: "read_only", maxMB: null };
   if (c.uploads === false) return { on: false, why: "uploads_off", maxMB: null };
-  return { on: true, maxMB: Number.isInteger(c.uploadMaxMB) ? c.uploadMaxMB : defaultUploadMB(env) };
+  return { on: true, maxMB: Number.isInteger(c.uploadMaxMB) ? c.uploadMaxMB : uploadDefaultMB(env, cfg && cfg.data) };
 }
 /**
- * W5 (owner yes 2026-12-14): people without their own uploadMaxMB get a default cap. Worker var
- * PERSON_UPLOAD_DEFAULT_MB: a number of MB (default 100), or "off" for no default. Admin codes are not capped, and
- * the global ARTIFACT_MAX_BYTES is unchanged (owner ruling TODO #5). Bigger files are split into parts under 100 MB.
+ * W5 (owner yes 2026-12-14): people without their own uploadMaxMB get a default cap: config/people.json
+ * uploadDefaultMB (admin page Settings tab, 0 = no cap), else Worker var PERSON_UPLOAD_DEFAULT_MB (default 100,
+ * "off" = none). Admin codes are not capped; the global ARTIFACT_MAX_BYTES is unchanged (owner ruling TODO #5).
+ * Bigger files are split into parts under 100 MB (never Git LFS).
  */
-export const DEFAULT_PERSON_UPLOAD_MB = 100;
-export function defaultUploadMB(env) {
-  const v = String(env.PERSON_UPLOAD_DEFAULT_MB ?? "").trim().toLowerCase();
-  if (v === "off" || v === "0" || v === "none") return null;
-  const n = parseInt(v, 10);
-  return n >= 1 && n <= 100000 ? n : DEFAULT_PERSON_UPLOAD_MB;
-}
+export { DEFAULT_PERSON_UPLOAD_MB, uploadDefaultMB };
+export const defaultUploadMB = envUploadDefaultMB; // the Worker-var part (kept name)
 /** TODO #7 (pure): {status, body} to refuse this upload request, or null. q = /artifact JSON body or {n} of a put. */
 export function uploadCheck(rules, path, q, pb) {
   if (!rules.on) {

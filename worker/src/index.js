@@ -418,10 +418,20 @@ export async function createOnly(env, path, content, message, budget, target) {
     budget.left--;
     const p = await fetch(url, { method: "PUT", headers: ghHeaders(env, null, target && target.token), body });
     if (p.ok) return { created: true };
-    if (p.status === 422) return { exists: true };
+    if (p.status === 422) return (await exists422(p)) ? { exists: true } : { error: "github_write_422" };
     if (p.status !== 409) return { error: "github_write_" + p.status };
   }
   return { error: "github_conflict" };
+}
+
+/**
+ * Agent review 2026-12-13 (data loss): a 422 on a create-only PUT means "already there" only when GitHub says so
+ * ('"sha" wasn't supplied' / "already exists"). Any other 422 (bad content, bad branch, ...) wrote nothing and is
+ * a failure - counting it as written moved the log cursor on and lost the message.
+ */
+export async function exists422(res) {
+  const text = await res.text().catch(() => "");
+  return /\bsha\b.{0,3} wasn.t supplied|already exists/i.test(text);
 }
 
 /** Read every file of one session folder with a single GraphQL request. */

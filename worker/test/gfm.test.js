@@ -216,3 +216,50 @@ test("#57 match: an attachment-only bubble gets the newest attachment-only messa
   assert.equal(T.match(acts, " ", true, { 3: true }).id, "1");
   assert.equal(T.match(acts, "", false), null);
 });
+
+// Agent review 2026-12-13 W1: nothing held (autolink, code, link) may be pasted into an href / title attribute.
+test("W1: link URL / title / image cannot break out of the attribute", () => {
+  const cases = [
+    "[x](https://a/<https://b/onmouseover=alert(1)//>)",
+    "[the report](https://example.com/r \"<https://x/onmouseover=alert(1)//>\")",
+    "![pic](https://e.x/p.png \"<https://x/onmouseover=alert(1)//>\")",
+    "![<https://x/onmouseover=alert(1)//>](https://e.x/p.png)",
+    "https://a/<https://b/onmouseover=alert(1)//>",
+    "[a](https://a.b \"x [y](https://c.d/\\\"onmouseover=alert(1)//) z\")",
+  ];
+  for (const md of cases) {
+    const html = r(md);
+    assert.ok(!/<[^>]*onmouseover/.test(html.replace(/="[^"]*"/g, "")), md + " -> " + html);
+    assert.equal((html.match(/<a /g) || []).length, (html.match(/<\/a>/g) || []).length, md);
+    assert.ok(!/<a [^>]*<a /.test(html), "no tag inside a tag: " + html);
+  }
+  assert.ok(r(cases[1]).includes('title="&lt;https://x/onmouseover=alert(1)//&gt;"'));
+});
+
+// Agent review 2026-12-13 W4: code inside link text used to show as a bare number.
+test("W4: code inside link text is shown as code", () => {
+  assert.equal(r("[`file.js`](https://github.com/x)"),
+    '<p><a href="https://github.com/x" target="_blank" rel="noopener noreferrer nofollow"><code>file.js</code></a></p>');
+  assert.ok(r("see [`a.js` and `b.js`](https://x.org)").includes("><code>a.js</code> and <code>b.js</code></a>"));
+});
+
+// Agent review 2026-12-13 W13: these inputs took 2-25 s at 100 KB (regexes re-scanning long runs).
+test("W13: crafted 100 KB inputs render fast, normal headings / fences unchanged", () => {
+  const n = 100000;
+  const inputs = {
+    heading: "# a" + " ".repeat(n) + "x", headingTabs: "# a" + "\t".repeat(n) + "x",
+    tildeFence: "~~~" + " ".repeat(n) + "`", backtickFence: "```" + " ".repeat(n) + "`",
+    links: "[a](".repeat(n / 4), images: "![a](".repeat(n / 5), linksThenFail: "[a](".repeat(n / 4) + " y)",
+    imageNoClose: "![a".repeat(n / 3) + "](x",
+  };
+  for (const [name, md] of Object.entries(inputs)) {
+    const t = Date.now();
+    r(md);
+    assert.ok(Date.now() - t < 300, name + " took " + (Date.now() - t) + " ms");
+  }
+  assert.equal(r("## Sub ##"), "<h2>Sub</h2>");
+  assert.equal(r("# foo # ##"), "<h1>foo #</h1>");
+  assert.equal(r("#  ##"), "<h1>##</h1>");
+  assert.equal(r("#notheading"), "<p>#notheading</p>");
+  assert.equal(r("~~~ python extra\nx\n~~~"), '<pre data-lang="python"><code class="language-python">x\n</code></pre>');
+});

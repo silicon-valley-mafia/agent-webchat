@@ -3,7 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import worker, { OWN_ROUTES } from "../src/main.js";
 import { _resetRateLimiter } from "../src/index.js";
-import { savePath, saveEnabled, messagesOf, SAVE_ATTEMPTS } from "../src/save.js";
+import { savePath, saveEnabled, messagesOf, SAVE_ATTEMPTS, overwriteFile } from "../src/save.js";
 import "../../web/save.js";
 
 const ORIGIN = "https://silicon-valley-mafia.github.io";
@@ -139,6 +139,36 @@ test("parallel saves never fail: a 409 / 422 re-reads the sha and writes again",
   assert.equal(puts.length, 3);
   const both = await Promise.all([save(), (acts.push(m("5", "x", "2026-11-27T11:40:00Z", true)), save())]);
   for (const r of both) assert.equal(r.j.saved, true);
+});
+
+// Agent review 2026-12-13 (data loss): a slow 2-message Save used to overwrite a 3-message Save that finished first.
+test("an older, shorter Save never overwrites a newer, fuller file (also after a 409 retry)", async () => {
+  const md = (n) => "# Chat\n\n| Messages | " + n + " (x) |\n";
+  files.set(FILE, { sha: "s3", text: md(3) }); // the newer Save already landed
+  let r = await overwriteFile(env, FILE, md(2), "older save");
+  assert.equal(r.status, "unchanged");
+  assert.equal(puts.length, 0);
+  assert.equal(files.get(FILE).text, md(3));
+
+  files.set(FILE, { sha: "s1", text: md(1) }); // the older Save read the 1-message file...
+  const real = globalThis.fetch;
+  let raced = false;
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === "PUT" && !raced) { // ...and lost the race to a 3-message Save
+      raced = true;
+      files.set(FILE, { sha: "s3", text: md(3) });
+      return new Response("{}", { status: 409 });
+    }
+    return real(url, init);
+  };
+  try {
+    r = await overwriteFile(env, FILE, md(2), "older save");
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.equal(r.status, "unchanged");
+  assert.equal(files.get(FILE).text, md(3), "the fuller file is kept");
+  assert.equal((await overwriteFile(env, FILE, md(4), "newest save")).status, "updated", "more messages still overwrite");
 });
 
 test("gives up after SAVE_ATTEMPTS conflicts; other GitHub errors are reported", async () => {

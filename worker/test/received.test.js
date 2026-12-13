@@ -52,7 +52,8 @@ function mockFetch({ putStatus = () => 201, sizes = {} } = {}) {
       const body = JSON.parse(init.body);
       const path = decodeURIComponent(m[2]);
       puts.push({ repo: m[1], path, body });
-      return new Response("{}", { status: putStatus(path) });
+      const st = putStatus(path);
+      return new Response(st === 422 ? '{"message":"Invalid request.\\n\\n\\"sha\\" wasn\'t supplied."}' : "{}", { status: st });
     }
     const r = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)$/.exec(url);
     if (r) return Response.json({ size: sizes[r[1]] ?? 1000 });

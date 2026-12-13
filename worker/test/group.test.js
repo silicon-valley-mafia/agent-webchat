@@ -54,3 +54,4 @@ test("markdown: prompts with each agent's replies under them", () => {
 
 // bug hunt 19: page glue tests (vm), run with this file in CI
 import "./group19.test.js";
+import "./stagedchat.test.js"; // agent review 2026-12-13: staged files per chat (web/app.js)

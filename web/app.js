@@ -155,6 +155,8 @@
     var sk = SKINS[skinMode()];
     if (sk.all) Object.assign(o, sk.all);
     if (sk[effectiveTheme()]) Object.assign(o, sk[effectiveTheme()]);
+    // 2026-12-13: the open agent's own bubble colours (admin page 🎨 Agent looks) win over the skin
+    if (cfg.agentPalette && window.AgentAgents && window.AgentAgents.paletteStyle) window.AgentAgents.paletteStyle(cfg.agentPalette, o);
     return o;
   }
 

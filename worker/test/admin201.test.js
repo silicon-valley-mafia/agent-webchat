@@ -86,7 +86,8 @@ test("#201 pure: adminView shows files / header per person and the shared settin
   const d = v.idle.people.find((p) => p.slug === "deepesh"), ra = v.idle.people.find((p) => p.slug === "ravi");
   assert.deepEqual([d.files, d.header, d.owner], [["o/r/d/"], null, true]);
   assert.deepEqual([ra.files, ra.header], [null, "default"]);
-  assert.deepEqual(v.shared, { header: { text: "S", every: 0 }, artifacts: ["o/a1"], artifactsMaxMB: 4500, artifactsWarnMB: null, logs: ["o/l"] });
+  assert.deepEqual(v.shared, { header: { text: "S", every: 0 }, artifacts: ["o/a1"], artifactsMaxMB: 4500, artifactsWarnMB: null, logs: ["o/l"],
+    oldLogs: [], envLogs: "", envArtifacts: "" }); // + 2026-12-13 Repos card
 });
 
 // ---------- through main.js ----------

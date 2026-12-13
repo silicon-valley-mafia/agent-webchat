@@ -36,11 +36,11 @@
  * Writes change config/people.json like the People page (src/peopleadmin.js: PEOPLE_WRITE_TOKEN, else the ops App,
  * else the config token), one commit each, re-applied on a parallel change.
  */
-import { identify, rateLimited, json, people as secretPeople } from "./index.js";
+import { identify, rateLimited, json, people as secretPeople, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS, envUploadDefaultMB } from "./config.js";
 import { normRoot } from "./repofile.js";
 import { readPeopleFile, writePeopleFile, retryPause, peopleHistory } from "./peopleadmin.js";
-import { ghHeaders } from "./index.js";
+import { ghHeaders, envWrongCodePerMin, envIpv6Prefix } from "./index.js";
 import { normHours } from "./idle.js";
 
 const SLUG_RE = /^[a-z0-9-]{1,24}$/;
@@ -193,6 +193,17 @@ export function applyAdminChange(raw0, ch) {
     const n = typeof ch.mb === "number" ? ch.mb : /^\s*\d+\s*$/.test(String(ch.mb)) ? parseInt(ch.mb, 10) : NaN;
     if (!Number.isInteger(n) || n < 0 || n > 100000) return { error: "bad_mb" };
     raw.uploadDefaultMB = n;
+    return { raw };
+  }
+  if (ch.op === "setCodeGuard") { // W6: wrong-code guard (per minute, 0 = off) and IPv6 grouping; null = Worker default
+    for (const [k, lo, hi] of [["wrongCodePerMin", 0, 1000], ["ipv6Prefix", 16, 128]]) {
+      if (!(k in ch)) continue;
+      const v = ch[k];
+      if (v === null || v === "") { delete raw[k]; continue; }
+      const n = typeof v === "number" ? v : /^\s*\d+\s*$/.test(String(v)) ? parseInt(v, 10) : NaN;
+      if (!Number.isInteger(n) || n < lo || n > hi) return { error: "bad_" + k };
+      raw[k] = n;
+    }
     return { raw };
   }
   if (ch.op === "setAdminPage") {
@@ -408,7 +419,9 @@ export function adminView(raw, env, registry) {
     logs: Array.isArray(rr.logs) ? rr.logs : typeof rr.logs === "string" ? [rr.logs] : [], // TODO-6 #201
     oldLogs: Array.isArray(rr.oldLogs) ? rr.oldLogs.filter((x) => typeof x === "string") : [],
     envLogs: typeof env.LOG_REPO === "string" ? env.LOG_REPO : "", envArtifacts: typeof env.ARTIFACT_REPO === "string" ? env.ARTIFACT_REPO : "",
-    uploadDefaultMB: Number.isInteger(r.uploadDefaultMB) ? r.uploadDefaultMB : null, envUploadDefaultMB: envUploadDefaultMB(env) }; // W5
+    uploadDefaultMB: Number.isInteger(r.uploadDefaultMB) ? r.uploadDefaultMB : null, envUploadDefaultMB: envUploadDefaultMB(env), // W5
+    wrongCodePerMin: Number.isInteger(r.wrongCodePerMin) ? r.wrongCodePerMin : null, envWrongCodePerMin: envWrongCodePerMin(env), // W6
+    ipv6Prefix: Number.isInteger(r.ipv6Prefix) ? r.ipv6Prefix : null, envIpv6Prefix: envIpv6Prefix(env) };
   return { idle: { global: cfg.idleExpireHours, envDefault: envDefault === undefined ? 24 : envDefault, agents, people }, who: adminWho(env), shared };
 }
 
@@ -433,14 +446,15 @@ async function changeConfig(env, ch, message) {
 export async function handleAdmin(request, env, origin, registry, cfgEntryOf, now = Date.now()) {
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
   const win = adminWindow(env, now);
   if (!win.on) return json({ error: "admin_page_off", until: win.until }, 403, origin);
   const code = request.headers.get("X-Access-Code") || "";
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, code);
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   const entry = cfgEntryOf ? await cfgEntryOf(person) : null;
@@ -516,6 +530,13 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
       return json(r, r.error ? r.status || 400 : 200, origin);
     }
     const r = await changeConfig(env, { op: "setOldLogs", oldLogs: body.oldLogs }, "admin: old logs repos (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  if (body.op === "setCodeGuard") { // W6: owner only; applies within the config cache time (about a minute)
+    if (role !== "owner") return json({ error: "owner_only" }, 403, origin);
+    const ch = { op: "setCodeGuard" };
+    for (const k of ["wrongCodePerMin", "ipv6Prefix"]) if (k in body) ch[k] = body[k] === undefined ? null : body[k];
+    const r = await changeConfig(env, ch, "admin: wrong-code guard " + JSON.stringify({ perMin: ch.wrongCodePerMin, ipv6: ch.ipv6Prefix }).slice(0, 60) + " (admin page, by " + by + ")");
     return json(r, r.error ? r.status || 400 : 200, origin);
   }
   if (body.op === "setUploadDefault") { // W5: owner only; applies within the config cache time (about a minute)

@@ -41,6 +41,7 @@
  *   LOG_TZ_OFFSET_MIN (330 = IST), OWNER_NAME (name for ACCESS_CODE, default "Owner").
  */
 
+import { cachedConfigData } from "./config.js"; // W6
 import { handleArtifact, handleArtifactPut, artifactsEnabled } from "./artifacts.js";
 import { ownershipOn, ownerId, recordOwner, checkOwner, oldLogRepos } from "./owners.js";
 import { addThinking, thinkingFiles, thinkingInTranscript } from "./reasoning.js"; // TODO #3 part 3
@@ -68,6 +69,75 @@ export function rateLimited(key, limit, now = Date.now()) {
 export function _resetRateLimiter() {
   buckets.clear();
 }
+
+// Agent review W6 (owner yes 2026-12-14, numbers configurable): every wrong access code counts in a "bad:" bucket per
+// client; once it holds wrongCodePerMin wrong codes in the last minute, EVERY code check from that client is refused
+// (429, the code is not even looked at) - so wrong codes on the 60/min API routes no longer give 60 guesses a minute.
+// Wrong codes still burn the 10/min token bucket too. IPv6 clients are grouped per prefix (default /64: one home or
+// phone network gets one bucket, not 2^64). Settings: admin page (people.json wrongCodePerMin / ipv6Prefix) > Worker
+// vars WRONG_CODE_PER_MIN / IPV6_PREFIX > 10 and 64. wrongCodePerMin 0 = guard off (emergency switch).
+export const DEFAULT_WRONG_CODE_PER_MIN = 10;
+export const DEFAULT_IPV6_PREFIX = 64;
+export function envWrongCodePerMin(env) {
+  const v = String((env && (env.WRONG_CODE_PER_MIN ?? env.RATE_LIMIT_PER_MIN)) ?? "").trim().toLowerCase();
+  if (v === "off") return 0;
+  const n = parseInt(v, 10);
+  return Number.isInteger(n) && n >= 0 && n <= 1000 ? n : DEFAULT_WRONG_CODE_PER_MIN;
+}
+export function envIpv6Prefix(env) {
+  const n = parseInt(String((env && env.IPV6_PREFIX) ?? ""), 10);
+  return Number.isInteger(n) && n >= 16 && n <= 128 ? n : DEFAULT_IPV6_PREFIX;
+}
+export function wrongCodePerMin(env, cfgData = cachedConfigData()) {
+  return cfgData && Number.isInteger(cfgData.wrongCodePerMin) ? cfgData.wrongCodePerMin : envWrongCodePerMin(env);
+}
+export function ipv6Prefix(env, cfgData = cachedConfigData()) {
+  return cfgData && Number.isInteger(cfgData.ipv6Prefix) ? cfgData.ipv6Prefix : envIpv6Prefix(env);
+}
+// "2001:db8:1:2:aaaa::1" -> "2001:db8:1:2::/64" style key (first `bits` bits, rest zero); null if not IPv6.
+export function ipv6Group(ip, bits) {
+  let s = String(ip || "").trim().toLowerCase();
+  if (!s.includes(":") || !/^[0-9a-f:.]+$/.test(s)) return null;
+  // an embedded IPv4 tail (::ffff:1.2.3.4) -> two hex groups
+  const m4 = s.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m4) {
+    const b = m4.slice(2, 6).map(Number);
+    if (b.some((x) => x > 255)) return null;
+    s = m4[1] + ((b[0] << 8) | b[1]).toString(16) + ":" + ((b[2] << 8) | b[3]).toString(16);
+  }
+  const halves = s.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const fill = 8 - head.length - tail.length;
+  if (halves.length === 1 ? head.length !== 8 : fill < 1) return null;
+  const groups = head.concat(halves.length === 2 ? new Array(fill).fill("0") : [], tail).map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN));
+  if (groups.length !== 8 || groups.some((g) => Number.isNaN(g))) return null;
+  const n = Math.max(0, Math.min(128, bits | 0));
+  const out = groups.map((g, i) => {
+    const keep = Math.max(0, Math.min(16, n - i * 16));
+    return keep === 0 ? 0 : g & (0xffff << (16 - keep)) & 0xffff;
+  });
+  return out.map((g) => g.toString(16)).join(":") + "/" + n;
+}
+// The rate-limit key of a request: the IPv4 address, or the IPv6 address cut to its prefix.
+export function clientKey(request, env, cfgData) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  return ipv6Group(ip, ipv6Prefix(env, cfgData)) || ip;
+}
+// true = this client already sent wrongCodePerMin wrong codes in the last minute (nothing is counted here).
+export function guessBlocked(env, key, cfgData, now = Date.now()) {
+  const lim = wrongCodePerMin(env, cfgData);
+  if (!lim) return false;
+  return (buckets.get("bad:" + key) || []).filter((t) => t > now - 60000).length >= lim;
+}
+// A wrong code: count it in the bad-code bucket and (unless already done by the route) in the token bucket.
+export function badCode(env, key, tokCounted = false) {
+  const lim = wrongCodePerMin(env);
+  if (lim) rateLimited("bad:" + key, lim);
+  if (!tokCounted) rateLimited("tok:" + key, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+}
+export const GUESS_BLOCKED = { error: "rate_limited", reason: "wrong_codes", message: "Too many wrong access codes from this network - wait a minute." };
 
 async function digest(s) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))));
@@ -800,17 +870,18 @@ export default {
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
     if (!env.DIRECTLINE_SECRET || !people(env).length) return json({ error: "server_not_configured" }, 500, origin);
 
-    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const ip = clientKey(request, env);
     const tokLimit = parseInt(env.RATE_LIMIT_PER_MIN || "10", 10);
     const limit = route.bucket === "tok" ? tokLimit : parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10);
     if (rateLimited(route.bucket + ":" + ip, limit)) return json({ error: "rate_limited" }, 429, origin);
 
+    if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
     const code = request.headers.get("X-Access-Code") || "";
     let person = await identify(env, code);
     if (person && ownershipOn(env)) person = { ...person, owner: await ownerId(env, code) };
     if (!person) {
       // wrong guesses on any endpoint also burn the token bucket (brute-force guard)
-      if (route.bucket !== "tok") rateLimited("tok:" + ip, tokLimit);
+      badCode(env, ip, route.bucket === "tok"); // W6: + the bad-code bucket that blocks further guesses
       return json({ error: "bad_access_code" }, 401, origin);
     }
 

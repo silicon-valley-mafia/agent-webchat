@@ -27,7 +27,16 @@
     var h = Math.round((m / 60) * 10) / 10;
     return h + " h";
   }
-  var api = { shouldEnd: shouldEnd, limitText: limitText };
+  /** Bug hunt 11 (2026-12-13): a tab that slept (laptop lid, phone in a pocket) woke with a stale "last message" time
+   * and ended a chat that was in use on ANOTHER device before its connection had caught up - and told the agent the
+   * chat was over. A gap of more than WAKE_GAP_MS between checks = the tab slept: no chat is ended for WAKE_GRACE_MS,
+   * so the new messages arrive first. -> the new "no ending before" time (ms). */
+  var WAKE_GAP_MS = 150000, WAKE_GRACE_MS = 120000;
+  function wakeGrace(lastTick, now, graceUntil) {
+    if (lastTick > 0 && now - lastTick > WAKE_GAP_MS) return now + WAKE_GRACE_MS;
+    return graceUntil || 0;
+  }
+  var api = { shouldEnd: shouldEnd, limitText: limitText, wakeGrace: wakeGrace };
   root.AgentIdle = api;
 
   var doc = root.document;
@@ -53,8 +62,12 @@
     } else if (R && R.closeEnded) R.closeEnded(s);
     else { var a2 = App(); if (a2 && a2.stop) a2.stop(s, true); }
   }
+  var lastTick = Date.now(), graceUntil = 0;
   function check() {
     var a = App(), R = root.AgentRail, now = Date.now();
+    graceUntil = wakeGrace(lastTick, now, graceUntil);
+    lastTick = now;
+    if (now < graceUntil) return; // just woke up: let the connection catch up first
     var cur = a && a.cur ? a.cur() : null;
     var list = R && R.live ? R.live() : cur ? [cur] : [];
     list.forEach(function (s) {
@@ -65,4 +78,5 @@
   api.check = check;
   setInterval(check, 60000);
   doc.addEventListener("visibilitychange", function () { if (doc.visibilityState === "visible") check(); });
+  // a hidden tab's timers may stop entirely: the visible-again check above then sees the gap and waits too
 })(typeof window !== "undefined" ? window : globalThis);

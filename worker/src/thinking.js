@@ -1,6 +1,6 @@
 /**
  * TODO #3 (owner 2026-11-29 07:48 IST: "i dont want it to disappear, hope it is also logged along"):
- * the reasoning text an Anthropic agent streams (informative typing) is NOT in the Direct Line transcript the Worker
+ * the reasoning text an agent streams (informative typing; Anthropic and, seen 2026-12-13, GPT models) is NOT in the Direct Line transcript the Worker
  * reads for /log (typing activities are not stored), so the page sends it here once per reply.
  *
  * POST /thinking {conversationId, text, updates?, streams?, startedAt?, endedAt?, complete?}  (+ X-Agent like /log)

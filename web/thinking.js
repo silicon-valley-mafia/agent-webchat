@@ -1,9 +1,10 @@
 /* agent-webchat: TODO #3 - 💭 Show thinking, kept and logged (owner 2026-11-29 07:48 IST: "i dont want it to disappear,
  * hope it is also logged along").
  *
- * Copilot Studio sends an Anthropic model's reasoning as "typing" activities with channelData.streamType
- * "informative", a stable channelData.streamId and a growing text; the answer follows as a normal message. GPT-family
- * models send none (Microsoft CAT blog "Showing Agent Reasoning in Custom UIs", 2025-11-04).
+ * Copilot Studio sends a model's reasoning as "typing" activities with channelData.streamType "informative", a
+ * stable channelData.streamId and a growing text; the answer follows as a normal message. First seen with Anthropic
+ * models (Microsoft CAT blog "Showing Agent Reasoning in Custom UIs", 2025-11-04, said GPT-family models send none);
+ * owner observed 2026-12-13 that GPT (ChatGPT) models stream it too. Nothing here depends on the model.
  *   - Each reply's reasoning becomes one ENTRY of its conversation (several streams of one reply are joined).
  *   - The 💭 box above the send box lists every entry of the chat (newest first, the live one open). Nothing is
  *     cleared: a new prompt starts a new entry. Entries are kept in this browser (localStorage "agentThinking",

@@ -42,7 +42,7 @@ function sandbox({ cfg = {}, begin } = {}) {
     log.begun.push({ c, name: f.name });
     return begin ? begin(f) : Promise.resolve({ repo: "o/agent-webchat-artifcats-1", folder: "webchat-uploads/" + f.name, uploadId: "u", parts: 1 });
   };
-  vm.runInContext(["attachmentFiles", "prepareOutgoing", "pastedName", "isAgentError", "agentErrorHint"].map(cut).join("\n") +
+  vm.runInContext(["attachmentFiles", "prepareOutgoing", "pastedName", "isAgentError", "agentErrorHint", "clockSkew", "isReplay"].map(cut).join("\n") +
     "\nthis.prepareOutgoing = prepareOutgoing; this.pastedName = pastedName; this.isAgentError = isAgentError; this.agentErrorHint = agentErrorHint;", ctx);
   const s = { conversationId: "Conv-1", code: "c", startedAt: Date.now() };
   return { ctx, s, log };

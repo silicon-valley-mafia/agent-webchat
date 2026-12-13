@@ -60,9 +60,19 @@
   if (!W || W.__awStop || !doc) return;
   try { W.__awStop = true; } catch (e) {}
 
-  var st = createState();
+  // agent review W18 (2026-12-13): one state PER STORE (= per chat). The rail keeps several chats alive; a single
+  // global state let Stop in one chat hide replies in another.
+  var st = createState(); // the newest store's state (fallback when the page can't say which chat is current)
   var store = null;
-  api.state = function () { return st; };
+  var states = typeof WeakMap === "function" ? new WeakMap() : null;
+  function stateOf(s) { return (s && states && states.get(s)) || null; }
+  function cur() { // the chat on screen (app.js), else the newest store
+    var a = root.__agentWebchat, c = a && typeof a.cur === "function" ? a.cur() : null;
+    var cs = c && c.store && stateOf(c.store);
+    return cs ? { st: cs, store: c.store } : { st: st, store: store };
+  }
+  api.state = function () { return cur().st; };
+  api.stateFor = stateOf;
 
   // ---- track activities (store middleware appended after app.js's) ----
   if (typeof W.createStore === "function") {
@@ -70,37 +80,39 @@
     W.createStore = function () {
       var args = Array.prototype.slice.call(arguments);
       if (!args.length) args.push({});
+      var own = createState();
       args.push(function () {
         return function (next) {
           return function (action) {
             var t = action && action.type;
-            if (t === "DIRECT_LINE/INCOMING_ACTIVITY" && action.payload) onIncoming(st, action.payload.activity);
-            else if (t === "DIRECT_LINE/POST_ACTIVITY" && action.payload && action.payload.activity && action.payload.activity.type === "message") onUserSend(st);
+            if (t === "DIRECT_LINE/INCOMING_ACTIVITY" && action.payload) onIncoming(own, action.payload.activity);
+            else if (t === "DIRECT_LINE/POST_ACTIVITY" && action.payload && action.payload.activity && action.payload.activity.type === "message") onUserSend(own);
             return next(action);
           };
         };
       });
-      st = createState(); // new conversation / store
+      st = own; // new conversation / store
       store = cs.apply(this, args);
+      if (states && store && typeof store === "object") states.set(store, own);
       return store;
     };
   }
   // ---- hide stopped replies (activity middleware in front of app.js's) + style compat ----
-  var ours = function () {
+  var oursFor = function (mine) { return function () {
     return function (next) {
       return function () {
         var card = arguments[0];
-        if (cfg.stopButton !== false && card && shouldHide(st, card.activity)) return false;
+        if (cfg.stopButton !== false && card && shouldHide(mine || st, card.activity)) return false;
         return next.apply(null, arguments);
       };
     };
-  };
+  }; };
   if (typeof W.renderWebChat === "function") {
     var rw = W.renderWebChat;
     W.renderWebChat = function (props, el) {
       var p = {};
       for (var k in props) p[k] = props[k];
-      p.activityMiddleware = compose(ours, props && props.activityMiddleware);
+      p.activityMiddleware = compose(oursFor(stateOf(props && props.store)), props && props.activityMiddleware); // W18: this chat's state
       p.styleOptions = compatStyle(props && props.styleOptions);
       return rw.call(this, p, el);
     };
@@ -109,9 +121,10 @@
 
   // ---- UI ----
   function refresh() { // same trick as app.js Clear chat: an invisible local event makes Web Chat re-run middleware
-    if (!store) return;
+    var target = cur().store;
+    if (!target) return;
     try {
-      store.dispatch({ type: "DIRECT_LINE/INCOMING_ACTIVITY", payload: { activity: { type: "event", name: "aw/refresh",
+      target.dispatch({ type: "DIRECT_LINE/INCOMING_ACTIVITY", payload: { activity: { type: "event", name: "aw/refresh",
         id: "aw-refresh-" + Date.now(), from: { id: "aw-page", role: "bot" }, timestamp: new Date().toISOString(), channelData: {} } } });
     } catch (e) {}
   }
@@ -126,11 +139,12 @@
     b.type = "button";
     b.textContent = "Show";
     b.title = "Show the hidden replies again";
-    b.addEventListener("click", function () { unhide(st); refresh(); box.hidden = true; t.textContent = ""; b.remove(); });
+    var forState = cur().st;
+    b.addEventListener("click", function () { unhide(forState); refresh(); box.hidden = true; t.textContent = ""; b.remove(); });
     box.insertBefore(b, close || null);
   }
   function doStop() {
-    stop(st);
+    stop(cur().st);
     refresh();
     banner("Stopped showing this response. The agent or its tools may still be working - your queued messages are sent when it really finishes. The full reply stays in the transcript.", true);
   }
@@ -144,7 +158,7 @@
   btn.hidden = true;
   btn.addEventListener("click", doStop);
   work.parentNode.insertBefore(btn, work.nextSibling);
-  var paint = function () { btn.hidden = work.hidden || !!st.stopped; };
+  var paint = function () { btn.hidden = work.hidden || !!cur().st.stopped; };
   if (root.MutationObserver) new root.MutationObserver(paint).observe(work, { attributes: true, attributeFilter: ["hidden"] });
   doc.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && !btn.hidden && !e.defaultPrevented) { e.preventDefault(); doStop(); paint(); }

@@ -59,6 +59,7 @@
   function fail(code, status) {
     var e = new Error(MESSAGES[code] || ("Request failed (" + (status || code) + ")"));
     e.code = code;
+    if (status) e.status = status; // W15: web/reconnect.js retries only network / 5xx / 429 errors
     return e;
   }
 
@@ -960,6 +961,7 @@
 
     s.subs.push(directLine.connectionStatus$.subscribe({
       next: function (st) {
+        if (window.AgentReconnect && window.AgentReconnect.status) window.AgentReconnect.status(s, st); // W15
         if (st === 2 && !s.greeted && !resumed) {
           s.greeted = true;
           directLine.postActivity({
@@ -1421,6 +1423,11 @@
     rememberSession: rememberSession, lastSession: lastSession, recentSessions: recentSessions, recentBlock: recentBlock,
     queue: Q, markReplied: markReplied,
     decorate: function () { decorate(current); }, activityMiddleware: activityMiddleware, clearChat: clearChat,
-    cur: function () { return current; }, swap: swap, stop: stopSession, resume: resumeConversation, close: closeCurrent
+    cur: function () { return current; }, swap: swap, stop: stopSession, resume: resumeConversation, close: closeCurrent,
+    // W15: reconnect the chat on screen through /resume with its own code (the code is never handed out, W11)
+    reconnect: function (s) {
+      if (!s || s !== current || !s.conversationId) return Promise.reject(fail("not_current"));
+      return resumeConversation(codeOf(s), s.conversationId, s.userId).then(function (n) { return n || Promise.reject(fail("busy")); });
+    }
   };
 })();

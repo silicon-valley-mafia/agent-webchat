@@ -493,8 +493,41 @@
         load();
       });
     });
-    var bar = el("div", null, "bar"); bar.appendChild(b); card.appendChild(bar);
+    // W15: this person's auto-reconnect switch (default = the global setting below)
+    var rc = el("select"); rc.className = "rcsel";
+    [["", "Auto-reconnect: default"], ["on", "Auto-reconnect: on"], ["off", "Auto-reconnect: OFF"]].forEach(function (o) { var x = el("option", o[1]); x.value = o[0]; rc.appendChild(x); });
+    rc.value = p.reconnect === true ? "on" : p.reconnect === false ? "off" : "";
+    rc.disabled = !isOwnerCode;
+    rc.addEventListener("change", function () {
+      rc.disabled = true;
+      call({ op: "setReconnect", scope: "person", id: p.slug, on: rc.value === "" ? null : rc.value === "on" }).then(function (j) {
+        rc.disabled = false; if (j.error) say(api.why(j), "bad"); else { say("Saved " + p.name + " auto-reconnect - works within about a minute.", "good"); load(); }
+      });
+    });
+    var bar = el("div", null, "bar"); bar.appendChild(b); bar.appendChild(rc); card.appendChild(bar);
     box.appendChild(card);
+  }
+  // W15 (owner 2026-12-14): auto-reconnect of dropped chats + one-click kill switch for everyone.
+  function reconnectCard(s, isOwnerCode) {
+    var f = el("fieldset"); f.appendChild(el("legend", "Auto-reconnect (dropped chats)"));
+    var on = s.autoReconnect == null ? s.envAutoReconnect !== false : s.autoReconnect;
+    f.appendChild(el("p", "Now: " + (on ? "ON" : "OFF") + (s.autoReconnect == null ? " (Worker default)" : "") +
+      ". A chat whose connection drops reconnects by itself (tries after " + (s.reconnectDelays || [2, 5, 15]).join(", ") +
+      " s); every try re-checks the code, its end date, the idle limit and who owns the chat. Unsent messages are put back in the box, never re-sent by themselves. Per person: the select on each card above.", "muted"));
+    var bar = el("div", null, "bar");
+    function btn(text, val, title) {
+      var b = el("button", text); b.type = "button"; b.disabled = !isOwnerCode; if (title) b.title = title;
+      b.addEventListener("click", function () {
+        b.disabled = true;
+        call({ op: "setReconnect", scope: "global", on: val }).then(function (r) { b.disabled = false; if (r.error) say(api.why(r), "bad"); else { say("Saved - works within about a minute.", "good"); load(); } });
+      });
+      bar.appendChild(b);
+    }
+    btn("On for everyone", true);
+    btn("\u26d4 Off for everyone", false, "One click: no chat reconnects by itself (emergency); people use Reload instead");
+    btn("\u21a9 Worker default", null);
+    f.appendChild(bar);
+    return f;
   }
   // W5 (owner 2026-12-14): upload size cap for people without their own, changeable here (and switched off in one
   // click in an emergency). Admin codes are never capped. Files over 100 MB are split into parts, never Git LFS.
@@ -599,6 +632,7 @@
     sh.appendChild(af);
     sh.appendChild(uploadCapCard(s, isOwnerCode));
     sh.appendChild(codeGuardCard(s, isOwnerCode)); // W6
+    sh.appendChild(reconnectCard(s, isOwnerCode)); // W15
     sh.appendChild(reposCard(s, isOwnerCode, ta));
     sh.appendChild(historyCard(isOwnerCode));
     $("rawload").disabled = !isOwnerCode;

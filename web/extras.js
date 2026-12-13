@@ -179,6 +179,7 @@
       var live = conns.filter(function (c) { return c.status !== 5; });
       var c = live[live.length - 1];
       var kind = bannerFor(c ? c.status : 0, c ? c.wasOnline : false, offline);
+      if (kind === "failed" && root.AgentReconnect && root.AgentReconnect.state && root.AgentReconnect.state()) kind = "reconnecting"; // W15
       clearTimeout(timer);
       if (!kind) { showBanner(""); return; }
       timer = setTimeout(function () { showBanner(kind); }, kind === "offline" ? 0 : 2500); // ignore short blips
@@ -210,6 +211,7 @@
     api.connections = function () { return conns.slice(); };
   }
   api.showBanner = showBanner;
+  api.refreshBanner = function () { if (typeof refresh === "function") refresh(); };
 
   // ---------- 3. version stamp ----------
   if (cfg.versionStamp !== false) {

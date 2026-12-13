@@ -31,7 +31,7 @@
  */
 import worker, { identify, rateLimited, json, people, slugify, oldLogRepos, createOnly, localParts, CONV_RE, fetchActivities, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 import { fileRequest } from "./repofile.js";
-import { loadConfig, configEntry, personHeader, SECRET_NAME_RE, uploadDefaultMB, envUploadDefaultMB, DEFAULT_PERSON_UPLOAD_MB } from "./config.js";
+import { loadConfig, configEntry, personHeader, SECRET_NAME_RE, uploadDefaultMB, envUploadDefaultMB, DEFAULT_PERSON_UPLOAD_MB, reconnectFor } from "./config.js";
 import { saveEnabled, saveExport } from "./save.js";
 import { identityFor, handleVerify } from "./identity.js"; // TODO #62
 import { handleFeedback } from "./feedback.js"; // TODO #69
@@ -680,6 +680,7 @@ const app = {
       if (!j) return res;
       j.agent = { id: a.id, name: a.name, initials: a.initials, ...(a.color ? { color: a.color } : {}) }; // + #56c colour
       j.role = personRole(env, code, person, cf.cfg); // TODO #7 (advisory, see personRole)
+      j.reconnect = reconnectFor(env, cf.cfg && cf.cfg.data, person.slug); // W15: web/reconnect.js (auto-reconnect + kill switch)
       j.idleExpireMin = idleH > 0 ? Math.max(1, Math.round(idleH * 60)) : 0; // a limit under 30 s must not read as 0 = never // TODO-6 #195: web/idle.js ends open chats idle this long (0 = never)
       const up = uploadRules(env, code, person, cf.cfg); // TODO #7: may this person save attachments to GitHub?
       j.uploads = { on: up.on, ...(up.maxMB ? { maxMB: up.maxMB } : {}) };

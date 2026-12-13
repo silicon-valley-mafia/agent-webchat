@@ -119,10 +119,14 @@ export function applyChange(raw0, change, ctx) {
   const raw = JSON.parse(JSON.stringify(raw0 && typeof raw0 === "object" && !Array.isArray(raw0) ? raw0 : {}));
   if (!raw.people || typeof raw.people !== "object" || Array.isArray(raw.people)) raw.people = {};
   const taken = (ctx && ctx.taken) || new Set();
+  // agent review W8 (owner yes 2026-12-14): a removed person's id is RETIRED (raw.retired) and never given again, so a
+  // new person with the same name gets "<name>-2" and can't see the old person's chats; a rename keeps the id.
+  const retired = raw.retired && typeof raw.retired === "object" && !Array.isArray(raw.retired) ? raw.retired : {};
   if (change.op === "remove") {
     const s = String(change.slug || "").toLowerCase();
     if (!own(raw.people, s)) return { error: "not_found" };
     delete raw.people[s];
+    raw.retired = { ...retired, [s]: new Date().toISOString().slice(0, 10) };
     return { raw, slug: s };
   }
   if (change.op !== "save") return { error: "bad_op" };
@@ -131,16 +135,28 @@ export function applyChange(raw0, change, ctx) {
   const was = change.slug ? String(change.slug).toLowerCase() : "";
   if (was && !own(raw.people, was)) return { error: "not_found" };
   if (taken.has(c.slug)) return { error: "name_in_secret" };
-  if (c.slug !== was && own(raw.people, c.slug)) return { error: "exists" };
+  // same name as another (active) person = refused, also when that person's id differs from their name
+  for (const [k, e] of Object.entries(raw.people)) {
+    if (k === was) continue;
+    if (slugify((e && e.name) || k) === c.slug) return { error: "exists" }; // by NAME (ids may differ from names)
+  }
   const old = was ? raw.people[was] : {};
   if (!was && !change.codeHash) return { error: "code_required" };
   const entry = { ...old };
   for (const k of EDITABLE) delete entry[k];
   Object.assign(entry, c.fields);
   if (change.codeHash) entry.codeHash = change.codeHash;
-  if (was && was !== c.slug) delete raw.people[was];
-  raw.people[c.slug] = entry;
-  return { raw, slug: c.slug };
+  let id = was; // rename: same id (history, prefs and chats stay with the person)
+  if (!id) {
+    id = c.slug;
+    for (let n = 2; own(raw.people, id) || own(retired, id) || taken.has(id); n++) {
+      const suf = "-" + n;
+      id = c.slug.slice(0, 24 - suf.length).replace(/-+$/, "") + suf;
+      if (n > 999) return { error: "exists" };
+    }
+  }
+  raw.people[id] = entry;
+  return { raw, slug: id };
 }
 
 /** Pure: what the page sees (never a codeHash or a code). */

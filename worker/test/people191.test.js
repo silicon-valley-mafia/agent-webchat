@@ -35,7 +35,7 @@ test("#191 person rules: name required, known agents only, default inside the li
   assert.deepEqual(cleanPerson({ name: "All", agents: ["fyp", "*"] }, ids).fields.agents, ["*"]);
 });
 
-test("#191 applyChange: add needs a code, names in the secrets are refused, edits keep other keys, rename moves", () => {
+test("#191 applyChange: add needs a code, names in the secrets are refused, edits keep other keys, rename keeps the id (W8)", () => {
   const taken = new Set(["deepesh"]);
   const raw = { header: { text: "hi" }, repos: { logs: "o/l" }, people: { abhinav: { name: "Abhinav", agents: ["fyp"], codeHash: "a".repeat(64), files: ["o/r/x/"], header: null } } };
   assert.equal(applyChange(raw, { op: "save", person: { name: "Harshay", agents: ["fyp"] } }, { taken, agentIds: ids }).error, "code_required");
@@ -49,7 +49,10 @@ test("#191 applyChange: add needs a code, names in the secrets are refused, edit
   const ed = applyChange(raw, { op: "save", slug: "abhinav", person: { name: "Abhinav", agents: ["fyp", "spark"], defaultAgent: "spark" } }, { taken, agentIds: ids });
   assert.deepEqual(ed.raw.people.abhinav, { codeHash: "a".repeat(64), files: ["o/r/x/"], header: null, name: "Abhinav", agents: ["fyp", "spark"], defaultAgent: "spark", role: "user" }, "code + files + header kept");
   const mv = applyChange(raw, { op: "save", slug: "abhinav", person: { name: "Abhinav S", agents: ["fyp"] } }, { taken, agentIds: ids });
-  assert.ok(mv.raw.people["abhinav-s"] && !mv.raw.people.abhinav);
+  // W8 (2026-12-14): a rename keeps the person's id (history and chats stay with them); only the shown name changes
+  assert.ok(mv.raw.people.abhinav && !mv.raw.people["abhinav-s"]);
+  assert.equal(mv.raw.people.abhinav.name, "Abhinav S");
+  assert.equal(mv.slug, "abhinav");
   assert.equal(applyChange(raw, { op: "remove", slug: "ghost" }, { taken }).error, "not_found");
   assert.equal(applyChange(raw, { op: "remove", slug: "abhinav" }, { taken }).raw.people.abhinav, undefined);
 });

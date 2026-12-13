@@ -49,7 +49,7 @@ window.AGENT_WEBCHAT_CONFIG = {
   sessionHeader: true,        // web/header.js - your session header from the private config branch on message 1, then every N (TODO #51)
   verifyButton: true,         // web/verify.js - 🔏 check a #62 identity block (owner / admin codes only)
   feedback: true,             // web/feedback.js - 💬 feedback into the logs repo, one file per feedback (TODO #69)
-  showThinking: true,         // web/thinking.js - 💭 reasoning text of Anthropic agents, kept per chat (TODO #3)
+  showThinking: true,         // web/thinking.js - 💭 reasoning text streamed by the agent (Anthropic and GPT models), kept per chat (TODO #3)
   thinkingToggle: true,       // web/thinkpref.js - owner only: 💭 header switch, default on = box shown; Off hides it (still logged) (#75)
   storageNotice: true,        // web/storage.js - owner/admin: warn when every artifacts repo is nearly full (TODO #70)
   draftAutosave: true,        // web/extras.js - unsent text kept per conversation in this browser, put back after a reload

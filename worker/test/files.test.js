@@ -161,9 +161,9 @@ test("uploadArtifact: parts as base64 JSON, retries conflicts, then a manifest w
   }
   const puts = calls.filter((c) => c.url.includes("/artifact/put"));
   assert.equal(puts.length, 4, "part 2 retried once");
-  const rebuilt = Buffer.concat([puts[0], puts[2], puts[3]].map((c) => Buffer.from(JSON.parse(c.body).content, "base64")));
+  const rebuilt = Buffer.concat([puts[0], puts[2], puts[3]].map((c) => Buffer.from(c.body, "base64")));
   assert.deepEqual(new Uint8Array(rebuilt), data);
-  assert.equal(JSON.parse(puts[0].body).message, "webchat upload: big.bin part 1/3");
+  assert.match(puts[0].body, /^[A-Za-z0-9+/=]+$/, "W3: raw base64 only, no JSON keys from the page");
   assert.match(puts[0].url, /uploadId=20261127-030700-ab12&name=big\.bin&i=1&n=3$/);
   const man = JSON.parse(calls[calls.length - 1].body);
   assert.equal(man.op, "manifest");

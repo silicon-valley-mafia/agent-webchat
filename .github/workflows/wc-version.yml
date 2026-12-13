@@ -30,6 +30,7 @@ jobs:
       CFG_REPO: silicon-valley-mafia/agent-webchat-config
       CFG_PATH: config/people.json
       SLUG: wc-test-bot
+      HAS_OPS_APP: ${{ secrets.OPS_APP_KEY != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -39,13 +40,23 @@ jobs:
         run: |
           npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1 >/dev/null
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      # people.json is written with the webchat ops App (the one the Worker uses for the People page), else PEOPLE_WRITE_TOKEN
+      - name: Token for the config repo (ops App)
+        id: app
+        if: env.HAS_OPS_APP == 'true'
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.OPS_APP_ID }}
+          private-key: ${{ secrets.OPS_APP_KEY }}
+          owner: silicon-valley-mafia
+          repositories: agent-webchat-config
       - name: Add the temporary test person
         env:
           OWNER_PEPPER: ${{ secrets.OWNER_PEPPER }}
-          GH_TOKEN: ${{ secrets.PEOPLE_WRITE_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.PEOPLE_WRITE_TOKEN }}
         run: |
           set -euo pipefail
-          [ -n "$OWNER_PEPPER" ] && [ -n "$GH_TOKEN" ] || { echo "::error::OWNER_PEPPER / PEOPLE_WRITE_TOKEN missing"; exit 1; }
+          [ -n "$OWNER_PEPPER" ] && [ -n "$GH_TOKEN" ] || { echo "::error::OWNER_PEPPER or a config write token (OPS_APP_* / PEOPLE_WRITE_TOKEN) missing"; exit 1; }
           code="wct-$(openssl rand -hex 16)"
           echo "::add-mask::$code"
           echo "TEST_CODE=$code" >> "$GITHUB_ENV"
@@ -76,7 +87,7 @@ jobs:
       - name: Remove the temporary test person (always)
         if: always()
         env:
-          GH_TOKEN: ${{ secrets.PEOPLE_WRITE_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token || secrets.PEOPLE_WRITE_TOKEN }}
         run: |
           set -euo pipefail
           for i in 1 2 3 4 5; do

@@ -282,3 +282,12 @@ test("#87 part 3: an inline data: file over the cap is marked for the page too",
   const j = await (await worker.fetch(req({ conversationId: "Conv-87-in" }), env)).json();
   assert.deepEqual(j.agentFiles.notSaved.map((x) => [x.name, x.tooBig, x.id, x.k]), [["inline.zip", true, "c|2", 0]]);
 });
+
+// Bug hunt 2026-12-13: percent escapes in a data: URI are bytes, not UTF-8 ("%FF" threw -> "could not be read").
+test("#87 dataUriBytes: percent escapes are raw bytes; plain text and emoji stay UTF-8", () => {
+  assert.deepEqual(Array.from(dataUriBytes("data:text/csv,caf%E9")), [99, 97, 102, 0xe9], "Latin-1 byte kept");
+  assert.deepEqual(Array.from(dataUriBytes("data:,%00%ff%41")), [0, 255, 65]);
+  assert.deepEqual(Array.from(dataUriBytes("data:,é")), [0xc3, 0xa9], "a literal é is UTF-8");
+  assert.equal(new TextDecoder().decode(dataUriBytes("data:,a%20%F0%9F%98%80😀")), "a 😀😀");
+  assert.equal(new TextDecoder().decode(dataUriBytes("data:,100%")), "100%", "a lone % stays as text");
+});

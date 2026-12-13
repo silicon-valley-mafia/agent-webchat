@@ -146,7 +146,16 @@ export function dataUriBytes(u) {
       for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
     }
-    return new TextEncoder().encode(decodeURIComponent(m[3]));
+    // Bug hunt 2026-12-13: percent escapes are BYTES (RFC 2397), not UTF-8: decodeURIComponent threw on "%FF"
+    // (e.g. a Latin-1 CSV) and the file was logged as "could not be read". Other characters stay UTF-8.
+    const s = m[3], out = [];
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "%" && /^[0-9A-Fa-f]{2}$/.test(s.slice(i + 1, i + 3))) { out.push(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; continue; }
+      const cp = s.codePointAt(i);
+      if (cp > 0xffff) i++;
+      for (const b of new TextEncoder().encode(String.fromCodePoint(cp))) out.push(b);
+    }
+    return Uint8Array.from(out);
   } catch (e) {
     return null;
   }

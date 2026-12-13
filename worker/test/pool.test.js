@@ -98,7 +98,7 @@ test("#70 /artifact: begin picks the repo; parts and manifest go to that repo; f
   assert.equal(j.repo, R2);
   const put = (repo) => {
     const body = "AAAA"; // W3: raw base64
-    const q = "conversationId=Conv-1&uploadId=" + j.uploadId + "&name=a.bin&i=1&n=1" + (repo ? "&repo=" + encodeURIComponent(repo) : "");
+    const q = "conversationId=Conv-1&uploadId=" + j.uploadId + "&name=a.bin&i=1&n=1&ticket=" + encodeURIComponent(j.ticket) + (repo ? "&repo=" + encodeURIComponent(repo) : "");
     return worker.fetch(new Request("https://w.example/artifact/put?" + q, {
       method: "POST",
       headers: { Origin: ORIGIN, "X-Access-Code": "owner-code", "Content-Type": "text/plain", "Content-Length": String(body.length) },
@@ -109,8 +109,8 @@ test("#70 /artifact: begin picks the repo; parts and manifest go to that repo; f
   assert.equal(p.status, 200);
   assert.equal((await p.json()).repo, R2);
   assert.ok(puts[0].startsWith("https://api.github.com/repos/" + R2 + "/contents/webchat-uploads/"));
-  assert.equal((await put("o/elsewhere")).status, 400, "bad_repo");
-  const m = await post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: j.uploadId, name: "a.bin", size: 2 * 1048576, parts: [{ bytes: 2 * 1048576, sha256: "", ok: true }], repo: R2 });
+  assert.equal((await put("o/elsewhere")).status, 403, "W5: the ticket names the repo begin chose");
+  const m = await post("/artifact", { op: "manifest", ticket: j.ticket, conversationId: "Conv-1", uploadId: j.uploadId, name: "a.bin", size: 2 * 1048576, parts: [{ bytes: 2 * 1048576, sha256: "", ok: true }], repo: R2 });
   assert.equal((await m.json()).repo, R2);
   assert.ok(puts.at(-1).startsWith("https://api.github.com/repos/" + R2 + "/contents/"));
   assert.ok(puts.at(-1).endsWith("/MANIFEST.md"));

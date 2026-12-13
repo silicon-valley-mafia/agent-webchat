@@ -496,6 +496,32 @@
     var bar = el("div", null, "bar"); bar.appendChild(b); card.appendChild(bar);
     box.appendChild(card);
   }
+  // W5 (owner 2026-12-14): upload size cap for people without their own, changeable here (and switched off in one
+  // click in an emergency). Admin codes are never capped. Files over 100 MB are split into parts, never Git LFS.
+  function uploadCapCard(s, isOwnerCode) {
+    var f = el("fieldset"); f.appendChild(el("legend", "Upload size cap (people without their own limit)"));
+    var envTxt = s.envUploadDefaultMB == null ? "no cap" : s.envUploadDefaultMB + " MB";
+    var now = s.uploadDefaultMB == null ? "Worker default (" + envTxt + ")" : s.uploadDefaultMB === 0 ? "no cap" : s.uploadDefaultMB + " MB";
+    f.appendChild(el("p", "Now: " + now + ". Admin codes are never capped. Applies within about a minute.", "muted"));
+    var i = el("input"); i.type = "number"; i.min = "0"; i.max = "100000"; i.id = "upcapmb";
+    i.value = s.uploadDefaultMB == null ? "" : s.uploadDefaultMB;
+    var l = el("label", "Cap in MB (0 = no cap) "); l.appendChild(i); f.appendChild(l);
+    var bar = el("div", null, "bar");
+    function btn(text, mb, title) {
+      var b = el("button", text); b.type = "button"; b.disabled = !isOwnerCode; if (title) b.title = title;
+      b.addEventListener("click", function () {
+        var v = mb === undefined ? (i.value === "" ? null : Number(i.value)) : mb;
+        b.disabled = true;
+        call({ op: "setUploadDefault", mb: v }).then(function (j) { b.disabled = false; if (j.error) say(api.why(j), "bad"); else { say("Saved - works within about a minute.", "good"); load(); } });
+      });
+      bar.appendChild(b);
+    }
+    btn("Save cap");
+    btn("\u26d4 No cap", 0, "One click: nobody is capped (emergency)");
+    btn("\u21a9 Worker default", null, "Remove the setting: the Worker default (" + envTxt + ") applies");
+    f.appendChild(bar);
+    return f;
+  }
   function paintSettings() {
     var d = st.data, box = $("setpeople"), sh = $("setshared");
     box.innerHTML = ""; sh.innerHTML = "";
@@ -542,6 +568,7 @@
       af.appendChild(up);
     }
     sh.appendChild(af);
+    sh.appendChild(uploadCapCard(s, isOwnerCode));
     sh.appendChild(reposCard(s, isOwnerCode, ta));
     sh.appendChild(historyCard(isOwnerCode));
     $("rawload").disabled = !isOwnerCode;

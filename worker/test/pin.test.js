@@ -113,3 +113,4 @@ import "./rev1d.test.js"; // agent review batch D: low list
 import "./rev1e.test.js"; // W25: stale Worker secrets removed
 import "./rev1f.test.js"; // W11: access code not in cur(); admin asks once per browser session
 import "./rev1g.test.js"; // W5: signed upload ticket + per-person default cap (100 MB, never LFS)
+import "./rev1h.test.js"; // W5b: upload cap changeable on the admin page (owner, one-click off)

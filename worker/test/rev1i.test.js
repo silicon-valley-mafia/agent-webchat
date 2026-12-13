@@ -130,3 +130,18 @@ test("W6 page: Settings tab has the guard card with one-click Guard off / Worker
   assert.ok(js.includes("function codeGuardCard(") && js.includes("sh.appendChild(codeGuardCard(s, isOwnerCode))"));
   assert.ok(js.includes('q.op = "setCodeGuard"') && js.includes('btn("\\u26d4 Guard off", { wrongCodePerMin: 0 }'));
 });
+
+// Agent review W24b (owner yes 2026-12-14, "if you can test it without me"): admin-page.yml runs the worker.yml test
+// list before it deploys; a failing test stops the deploy; skip_tests is the emergency override; selftest=fail proves it.
+test("W24b workflow: admin-page.yml tests before both deploy steps, reads the list from worker.yml", () => {
+  const y = fs.readFileSync(new URL("../../.github/workflows/admin-page.yml", import.meta.url), "utf8");
+  const iTest = y.indexOf("name: Test before deploy"), iOn = y.indexOf("name: Turn on"), iOff = y.indexOf("name: Turn off");
+  assert.ok(iTest > 0 && iTest < iOn && iTest < iOff, "tests run before Turn on / Turn off (same job: a failure skips them)");
+  assert.ok(y.includes("grep -m1 -o 'node --test test/[^#]*' ../.github/workflows/worker.yml"), "same list as worker.yml");
+  assert.ok(y.includes("could not read the test list from worker.yml - not deploying"));
+  assert.ok(/skip_tests:\n\s+description: "EMERGENCY ONLY/.test(y) && y.includes("inputs.skip_tests != true"));
+  assert.ok(y.includes("zz-w24b-selftest.test.js") && /options: \["none", "fail"\]/.test(y));
+  assert.ok(!/continue-on-error/.test(y), "a failing test must not be ignored");
+  const w = fs.readFileSync(new URL("../../.github/workflows/worker.yml", import.meta.url), "utf8");
+  assert.match(w, /node --test test\/[^\n#]*pin\.test\.js/, "worker.yml list still has the test that imports all newer tests");
+});

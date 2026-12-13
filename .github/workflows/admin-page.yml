@@ -5,6 +5,9 @@ name: Admin page on/off (#198)
 #   on  = deploy the Worker with ADMIN_UNTIL = now + minutes (default 15)
 #   off = deploy the Worker without it (a normal push-to-main deploy also turns it off)
 # The schedule only acts when /health says the page ran out but ADMIN_UNTIL is still set: it redeploys without it.
+# Agent review W24b (owner yes 2026-12-14): every deploy from here first runs the SAME Worker test list as worker.yml
+# (read from it, so the two can't drift); a failing test stops the deploy. Emergency only: skip_tests deploys anyway
+# (swift control if a test itself is broken). selftest=fail adds one failing test to prove the stop works.
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +19,15 @@ on:
       minutes:
         description: "Minutes the page stays on (1-240)"
         default: "15"
+      skip_tests:
+        description: "EMERGENCY ONLY: deploy without running the tests first"
+        type: boolean
+        default: false
+      selftest:
+        description: "Self-test of the test gate: 'fail' adds one failing test (the deploy must NOT happen)"
+        type: choice
+        options: ["none", "fail"]
+        default: "none"
   schedule:
     - cron: "17,47 * * * *"
 
@@ -35,6 +47,9 @@ jobs:
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+      - name: Self-test input
+        if: inputs.selftest == 'fail'
+        run: echo "SELFTEST=fail - one failing test is added; the deploy must be skipped." >> "$GITHUB_STEP_SUMMARY"
       - name: Decide
         id: d
         env:
@@ -59,6 +74,29 @@ jobs:
           echo "do=on" >> "$GITHUB_OUTPUT"
           echo "until=$until" >> "$GITHUB_OUTPUT"
           echo "Admin page on until $(date -u -d @$((until / 1000)) +%FT%TZ) ($m min)"
+      - uses: actions/setup-node@v7
+        if: steps.d.outputs.do != 'none' && inputs.skip_tests != true
+        with:
+          node-version: 22
+      - name: Test before deploy (W24b - same list as worker.yml)
+        if: steps.d.outputs.do != 'none' && inputs.skip_tests != true
+        working-directory: worker
+        env:
+          SELFTEST: ${{ inputs.selftest }}
+        run: |
+          set -eu
+          cmd="$(grep -m1 -o 'node --test test/[^#]*' ../.github/workflows/worker.yml || true)"
+          [ -n "$cmd" ] || { echo "::error::could not read the test list from worker.yml - not deploying"; exit 1; }
+          if [ "${SELFTEST:-none}" = "fail" ]; then
+            printf '%s\n' 'import test from "node:test"; import assert from "node:assert/strict";' \
+              'test("W24b self-test: this test fails on purpose", () => assert.fail("self-test"));' > test/zz-w24b-selftest.test.js
+            cmd="$cmd test/zz-w24b-selftest.test.js"
+          fi
+          echo "running: ${cmd:0:80}..."
+          $cmd
+      - name: Emergency notice
+        if: steps.d.outputs.do != 'none' && inputs.skip_tests == true
+        run: echo "::warning::skip_tests = true - deployed WITHOUT running the tests (emergency override)"
       - name: Turn on
         if: steps.d.outputs.do == 'on' && env.CF_TOKEN != ''
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3 (pinned, agent review W26 2026-12-13)

@@ -45,6 +45,28 @@
     return "Hi " + name + ", here is your access to the agent web chat:\n" + pageUrl + "\nAccess code: " + code + "\nKeep it private; it works only for you.";
   };
 
+  /** TODO-6 #203: the People list filtered (every word in name, slug, role or agent names) and sorted.
+   *  sort: "name" (A-Z, default) | "ends" (code end day, soonest first; no end day last) | "agents" (most first). */
+  api.listPeople = function (people, find, sort, nameOf) {
+    var nm = nameOf || function (x) { return x; };
+    var words = String(find || "").toLowerCase().split(/\s+/).filter(Boolean);
+    var out = (people || []).filter(function (p) {
+      var hay = [p.name, p.slug, p.role, (p.agents || []).map(nm).join(" ")].join(" ").toLowerCase();
+      return words.every(function (w) { return hay.indexOf(w) >= 0; });
+    });
+    var byName = function (a, b) { return String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" }); };
+    out.sort(function (a, b) {
+      if (sort === "ends") {
+        var x = a.expires || "9999-99-99", y = b.expires || "9999-99-99";
+        if (x !== y) return x < y ? -1 : 1;
+      } else if (sort === "agents") {
+        var n = (b.agents || []).length - (a.agents || []).length;
+        if (n) return n;
+      }
+      return byName(a, b);
+    });
+    return out;
+  };
   var $ = function (id) { return doc.getElementById(id); };
   function say(text, kind) { var m = $("msg"); m.textContent = text; m.className = kind || ""; m.hidden = !text; }
   function code() {
@@ -84,8 +106,10 @@
   function render() {
     var d = st.data, tb = $("rows");
     tb.textContent = "";
-    if (!d.people.length) { var tr0 = el("tr"); var td0 = el("td", "Nobody added here yet."); td0.colSpan = 4; tr0.appendChild(td0); tb.appendChild(tr0); }
-    d.people.forEach(function (p) {
+    var shown = api.listPeople(d.people, $("pfind") ? $("pfind").value : "", $("psort") ? $("psort").value : "name", agentName);
+    if ($("pcount")) $("pcount").textContent = d.people.length ? shown.length + " of " + d.people.length : "";
+    if (!d.people.length || !shown.length) { var tr0 = el("tr"); var td0 = el("td", d.people.length ? "Nobody matches." : "Nobody added here yet."); td0.colSpan = 4; tr0.appendChild(td0); tb.appendChild(tr0); }
+    shown.forEach(function (p) {
       var tr = el("tr");
       var n = el("td"); n.appendChild(el("b", p.name)); n.appendChild(el("div", p.slug + (p.role !== "user" ? " · " + p.role : "") + (p.hasCode ? "" : " · no code"), "muted"));
       tr.appendChild(n);
@@ -208,6 +232,8 @@
   $("signinform").addEventListener("submit", function (e) { e.preventDefault(); st.code = $("code").value.trim(); load(); });
   $("addbtn").addEventListener("click", function () { openEdit(null); });
   $("reload").addEventListener("click", load);
+  if ($("pfind")) $("pfind").addEventListener("input", function () { if (st.data) render(); });
+  if ($("psort")) $("psort").addEventListener("change", function () { if (st.data) render(); });
   $("fcancel").addEventListener("click", closeEdit);
   $("edit").addEventListener("submit", save);
   $("fagents").addEventListener("input", syncChips);

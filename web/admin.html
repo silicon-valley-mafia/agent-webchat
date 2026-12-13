@@ -39,6 +39,8 @@
     #attnlist { margin: 4px 0; padding-left: 0; list-style: none; }
     #attnlist li { margin: 4px 0; }
     #attnlist li.a-bad a { color: var(--bad); }
+    caption.pfilter { caption-side: top; text-align: left; padding: 4px 0 8px; }
+    #pfind { width: 60%; min-width: 10em; }
   </style>
 </head>
 <body>
@@ -98,6 +100,7 @@
         <section id="list" hidden>
           <div class="bar"><button type="button" id="addbtn" class="primary">+ Add person</button> <button type="button" id="reload">↻ Reload</button></div>
           <table>
+            <caption class="pfilter"><input id="pfind" type="search" placeholder="Find a person or agent…" aria-label="Find a person or agent" /> <select id="psort" aria-label="Sort people"><option value="name">Name A-Z</option><option value="ends">Code ends soonest</option><option value="agents">Most agents</option></select> <span id="pcount" class="muted"></span></caption>
             <thead><tr><th>Name</th><th>Agents</th><th>Limits</th><th></th></tr></thead>
             <tbody id="rows"></tbody>
           </table>

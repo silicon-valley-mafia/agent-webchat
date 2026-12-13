@@ -25,9 +25,21 @@ export const FILE_EXT_RE = /\.(md|markdown|txt)$/i;
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const PATH_RE = /^[A-Za-z0-9_.\/ ()+@,-]{0,400}$/;
 /** Names that look like they hold a secret: never served or listed (hardening 2026-11-28). */
-export const SENSITIVE_RE = /(^|[\/._ -])(secrets?|credentials?|passwords?|passwd|api[-_]?keys?|private[-_]?keys?|\.env)([\/._ -]|$)/i;
+// Bug hunt 13 (2026-12-13): + token(s) (tokens.md, github_token.txt, access-token.md were served).
+export const SENSITIVE_RE = /(^|[\/._ -])(secrets?|credentials?|passwords?|passwd|api[-_]?keys?|private[-_]?keys?|tokens?|\.env)([\/._ -]|$)/i;
+// A name with "<something>.env" as a dotted part (prod.env, prod.env.md, x.env/): SENSITIVE_RE missed these because
+// its "." separator is used up before "\.env". "dev-env-setup.md" / "environment.md" stay allowed.
+export const DOTENV_RE = /(^|\/)[^\/]*\.env(\.|\/|$)/i;
 export function sensitive(env, path) {
-  return String((env && env.FILE_SENSITIVE_CHECK) || "").toLowerCase() !== "off" && SENSITIVE_RE.test(String(path || ""));
+  const p = String(path || "");
+  return String((env && env.FILE_SENSITIVE_CHECK) || "").toLowerCase() !== "off" && (SENSITIVE_RE.test(p) || DOTENV_RE.test(p));
+}
+/** FILE_MAX_BYTES: default 30720; invalid or below 1 = default; capped at 1,000,000 (GitHub's contents API sends no
+ *  content above 1 MB, so a bigger limit would serve such a file as empty text). Bug hunt 13: "abc" turned the cap off. */
+export const FILE_MAX_CAP = 1000000;
+export function fileMaxBytes(env) {
+  const n = parseInt(String((env && env.FILE_MAX_BYTES) || ""), 10);
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, FILE_MAX_CAP) : 30720;
 }
 
 function parseJson(s, want) {
@@ -91,7 +103,7 @@ function decodeB64Utf8(b64) {
  * rootsOverride (TODO #51): the person's "files" from the config branch; null = OWNER_FILES / ACCESS_CODES as before.
  */
 export async function fileRequest(env, code, body, rootsOverride) {
-  const maxBytes = parseInt(env.FILE_MAX_BYTES || "30720", 10);
+  const maxBytes = fileMaxBytes(env);
   const token = env.FILE_READ_TOKEN || env.AGENT_SYSTEM_PAT || "";
   if (!token) return { status: 200, body: { error: "file_disabled" } };
   const roots = Array.isArray(rootsOverride) ? rootsOverride.map(normRoot).filter(Boolean) : fileRoots(env, code);
@@ -147,7 +159,7 @@ export async function fileRequest(env, code, body, rootsOverride) {
   }
   if (!allowed(roots, repo, path, false)) return { status: 403, body: { error: "path_not_allowed" } };
   if (!FILE_EXT_RE.test(j.name || path)) return { status: 415, body: { error: "not_text", hint: ".md, .markdown or .txt only" } };
-  if (j.size > maxBytes) return { status: 413, body: { error: "file_too_large", size: j.size, maxBytes } };
+  if (!(Number(j.size) <= maxBytes)) return { status: 413, body: { error: "file_too_large", size: j.size, maxBytes } };
   const text = j.encoding === "base64" ? decodeB64Utf8(j.content) : String(j.content || "");
   const sha = String(j.sha || "");
   return {

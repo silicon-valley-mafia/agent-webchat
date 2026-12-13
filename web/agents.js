@@ -364,6 +364,14 @@
   api.manage = function () { if (st.enabled && st.agents.length > 1) openManage(); };
 
   api.state = function () { return { enabled: st.enabled, agents: st.agents, current: st.current, selected: ls(K.sel), nums: st.nums || {}, prefs: getPrefs() }; };
+  /** agent review W17 (2026-12-13): the open chat changed (app.js "agentwebchat:chat") - show ITS agent's title and
+   * colours (the /token / /resume answer only came for the chat started last). Unknown chat = unchanged. */
+  api.showConv = function (conv) {
+    var id = conv ? getMap()[conv] : "", a = id ? byId(id) : null;
+    if (a && a.id !== st.current) show(a);
+    return st.current;
+  };
+  if (root.addEventListener) root.addEventListener("agentwebchat:chat", function (e) { try { api.showConv(e && e.detail && e.detail.conversationId); } catch (x) {} });
   // Warm up with the remembered code so the picker shows before the first request.
   var saved = ls("agentAccessCode");
   if (saved) load(saved);

@@ -37,6 +37,19 @@
     var cur = A && typeof A.state === "function" ? A.state().current : null;
     return cur || "_";
   };
+  /** agent review W14a (2026-12-13): the send that took a one-shot pin failed - switch it back on (unless it was
+   * edited or switched on again meanwhile), so Retry / sending again carries it. -> true when given back. */
+  api.lastTaken = null;
+  api.giveBack = function (conv) {
+    var t = api.lastTaken;
+    api.lastTaken = null;
+    if (!t || t.conv !== (conv || "") || Date.now() - t.at > 600000) return false;
+    var p = api.get(t.agent);
+    if (p.on || p.text !== t.text) return false;
+    p.on = true;
+    api.set(t.agent, p);
+    return true;
+  };
   /** Pure: a clean pin entry. */
   api.norm = function (p) {
     p = p && typeof p === "object" ? p : {};
@@ -56,7 +69,7 @@
     var p = api.get(a);
     var t = p.text.trim();
     if (!p.on || !t) return "";
-    if (p.mode === "once") { p.on = false; api.set(a, p); }
+    if (p.mode === "once") { p.on = false; api.set(a, p); api.lastTaken = { conv: conv || "", agent: a, text: p.text, at: Date.now() }; }
     return "📌 pinned:\n" + t;
   };
   api.state = function () { var a = api.agentOf(""); return { agent: a, pin: api.get(a), all: api.all() }; };
@@ -138,6 +151,8 @@
     panel.appendChild(row2);
     doc.body.appendChild(panel);
     ta.focus();
+    panel._agent = a; // W17
+    panel._clean = function () { return ta.value === p.text && on.checked === p.on && mode.value === p.mode; };
   }
   function paint() {
     if (!btn) return;
@@ -174,6 +189,12 @@
     paint();
     setInterval(paint, 1500); // follows agent switches and New chat without touching app.js
     root.addEventListener && root.addEventListener("storage", function (e) { if (e.key === KEY) paint(); });
+    // agent review W17 (2026-12-13): another chat (maybe another agent) is on screen - an untouched editor for the
+    // previous agent closes; one with typing stays (its title names the agent it saves to).
+    root.addEventListener && root.addEventListener("agentwebchat:chat", function () {
+      if (panel && panel._agent !== api.agentOf("") && panel._clean && panel._clean()) { panel.remove(); panel = null; }
+      paint();
+    });
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
   else init();

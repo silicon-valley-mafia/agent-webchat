@@ -160,7 +160,8 @@
   var box = null;
   function hhmm(iso) { var d = new Date(iso); return isNaN(d) ? "" : ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
   function paint() {
-    if (cfg.showThinking === false || !root.document || !shown) return;
+    if (cfg.showThinking === false || !root.document) return;
+    if (!shown) { if (box) box.hidden = true; return; } // W17: a chat with nothing to show hides the last chat's box
     var doc = root.document;
     var list = api.entries(shown).slice().reverse();
     if (!list.length) { if (box) box.hidden = true; return; }
@@ -210,6 +211,8 @@
   }
   api.middleware = middleware;
   root.AgentThinking = api;
+  // agent review W17 (2026-12-13): the 💭 box follows the chat on screen (sidebar switch, New chat, resume)
+  if (root.addEventListener) root.addEventListener("agentwebchat:chat", function (e) { try { api.show((e && e.detail && e.detail.conversationId) || ""); } catch (x) {} });
   var W = root.WebChat;
   if (W && typeof W.createStore === "function" && !W.__awThink) {
     var cs = W.createStore;

@@ -14,7 +14,7 @@
  *   "not saved" with its size (no link token).
  * - The log line (describeAttachment in index.js) then names the repo + path + bytes + SHA-256, never the link.
  */
-import { contentsUrl, ghHeaders } from "./index.js";
+import { contentsUrl, ghHeaders, exists422 } from "./index.js";
 import { artifactsEnabled, safeFileName } from "./artifacts.js";
 import { pickArtifactRepo, artifactPool, poolOn } from "./pool.js";
 
@@ -174,7 +174,7 @@ async function putB64(env, repo, token, path, b64, message, budget) {
       return { error: "github_unreachable" };
     }
     if (r.ok) return { created: true };
-    if (r.status === 422) return { exists: true };
+    if (r.status === 422) return (await exists422(r)) ? { exists: true } : { error: "github_write_422" }; // agent review 2026-12-13
     if (r.status !== 409) return { error: "github_write_" + r.status };
   }
   return { error: "github_conflict" };

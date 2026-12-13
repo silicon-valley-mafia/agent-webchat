@@ -79,20 +79,31 @@
 
   /** Inline Markdown -> HTML. opts.breaks (default true): a single newline is a line break, like GitHub comments. */
   function inline(src, opts) {
-    var keep = [];
-    function hold(html) { keep.push(html); return "\u0001" + (keep.length - 1) + "\u0002"; }
-    var s = String(src == null ? "" : src).replace(/[\u0001\u0002]/g, "");
+    // Agent review 2026-12-13 W1 / W4: a nested call (link text) shares the outer list of held pieces, so a code span
+    // held outside still shows inside the link text (it used to show as a bare number), and every held piece keeps
+    // the text it came from (raw), so a URL, title or alt text never gets HTML pasted into an attribute.
+    var keep = opts && opts.keep ? opts.keep : [], raws = opts && opts.raws ? opts.raws : [];
+    function hold(html, raw) { keep.push(html); raws.push(raw); return "\u0001" + (keep.length - 1) + "\u0002"; }
+    function unhold(t) {
+      t = t == null ? t : String(t);
+      for (var g = 0; g < 50 && t && t.indexOf("\u0001") >= 0; g++) {
+        t = t.replace(/\u0001(\d+)\u0002/g, function (m, n) { return raws[+n] == null ? "" : raws[+n]; });
+      }
+      return t == null ? t : t.replace(/[\u0001\u0002]/g, "");
+    }
+    var s = String(src == null ? "" : src);
+    if (!(opts && opts.keep)) s = s.replace(/[\u0001\u0002]/g, "");
     // code spans first: nothing inside them is Markdown
     s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, function (m, ticks, code) {
       code = code.replace(/\n/g, " ");
       if (/^ [\s\S]* $/.test(code) && /\S/.test(code)) code = code.slice(1, -1);
-      return hold("<code>" + esc(code) + "</code>");
+      return hold("<code>" + esc(code) + "</code>", m);
     });
     // maths before backslash escapes (\( would become "("): \(..\), $$..$$, $..$ (GitHub's rules) -> placeholder for KaTeX
     if (cfg.math !== false) {
-      s = s.replace(/\\\(([\s\S]+?)\\\)/g, function (m, tex) { return hold(mathHtml(tex, false)); });
-      s = s.replace(/\$\$(?=\S)([^$]*?\S)\$\$/g, function (m, tex) { return hold(mathHtml(tex, false)); });
-      if (cfg.mathDollar !== false) s = s.replace(DOLLAR_RE, function (m, pre, tex) { return pre + hold(mathHtml(tex, false)); });
+      s = s.replace(/\\\(([\s\S]+?)\\\)/g, function (m, tex) { return hold(mathHtml(tex, false), m); });
+      s = s.replace(/\$\$(?=\S)([^$]*?\S)\$\$/g, function (m, tex) { return hold(mathHtml(tex, false), m); });
+      if (cfg.mathDollar !== false) s = s.replace(DOLLAR_RE, function (m, pre, tex) { return pre + hold(mathHtml(tex, false), m.slice(pre.length)); });
     }
     // footnote references [^label] (only labels that have a definition, like GitHub)
     if (fnCtx) {
@@ -102,29 +113,30 @@
         if (!f.n) { f.n = ++fnCtx.count; fnCtx.order.push(k); }
         f.refs++;
         var id = fnCtx.prefix + f.n;
-        return hold('<sup class="aw-fnref"><a href="#' + id + '" id="' + id + "-r" + f.refs + '" data-footnote-ref>' + f.n + "</a></sup>");
+        return hold('<sup class="aw-fnref"><a href="#' + id + '" id="' + id + "-r" + f.refs + '" data-footnote-ref>' + f.n + "</a></sup>", m);
       });
     }
     // backslash escapes and hard line breaks written as "\" at the end of a line
-    s = s.replace(/\\\n/g, function () { return hold("<br>"); });
-    s = s.replace(/\\([!-\/:-@\[-`{-~])/g, function (m, c) { return hold(esc(c)); });
+    s = s.replace(/\\\n/g, function (m) { return hold("<br>", m); });
+    s = s.replace(/\\([!-\/:-@\[-`{-~])/g, function (m, c) { return hold(esc(c), c); });
     // <https://...> autolinks
-    s = s.replace(/<((?:https?:\/\/|mailto:)[^\s<>]+)>/gi, function (m, u) { return hold(anchor(u, esc(u))); });
+    s = s.replace(/<((?:https?:\/\/|mailto:)[^\s<>]+)>/gi, function (m, u) { return hold(anchor(u, esc(u)), m); });
     // images: shown as a link, never loaded
-    s = s.replace(/!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?(?:\s+"([^"]*)")?\s*\)/g, function (m, alt, u, t) {
-      var url = safeUrl(u);
-      var label = "\uD83D\uDDBC " + esc(alt || "image");
-      return hold(url ? anchor(url, label, t) : label);
+    s = replaceLinks(s, true, function (m, alt, u, t) {
+      var url = safeUrl(unhold(u));
+      var label = "\uD83D\uDDBC " + esc(unhold(alt) || "image");
+      return hold(url ? anchor(url, label, unhold(t)) : label, m);
     });
     // [text](url "title")
-    s = s.replace(/\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*<?([^\s)>]+)>?(?:\s+"([^"]*)")?\s*\)/g, function (m, text, u, t) {
-      var url = safeUrl(u), inner = inline(text, { breaks: false, nolinks: true });
-      return hold(url ? anchor(url, inner, t) : inner);
+    s = replaceLinks(s, false, function (m, text, u, t) {
+      var url = safeUrl(unhold(u)), inner = inline(text, { breaks: false, nolinks: true, keep: keep, raws: raws });
+      return hold(url ? anchor(url, inner, unhold(t)) : inner, m);
     });
     // bare URLs (GFM autolink extension)
     if (!(opts && opts.nolinks)) {
       s = s.replace(/(^|[\s(*_~])((?:https?:\/\/|www\.)[^\s<]*[^\s<.,:;"')\]!?*_~])/gi, function (m, pre, u) {
-        return pre + hold(anchor(safeUrl(u), esc(u)));
+        var raw = unhold(u);
+        return pre + hold(u === raw ? anchor(safeUrl(u), esc(u)) : anchor(safeUrl(raw), esc(raw)), u);
       });
     }
     s = esc(s);
@@ -136,8 +148,16 @@
       .replace(/(^|[^\w])_(?=[^\s_])([^_\n]*?[^\s_]|[^\s_])_(?!\w)/g, "$1<em>$2</em>")
       .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<del>$1</del>")
       .replace(/(^|[^~])~(?=[^\s~])([^~\n]*?[^\s~]|[^\s~])~(?!~)/g, "$1<del>$2</del>");
-    if (!opts || opts.breaks !== false) s = s.replace(/ *\n/g, "<br>\n");
-    else s = s.replace(/ {2,}\n/g, "<br>\n");
+    // W13: same as replace(/ *\n/g) / replace(/ {2,}\n/g) but without re-scanning a long run of spaces from every space
+    if (s.indexOf("\n") >= 0) {
+      var br = !opts || opts.breaks !== false;
+      s = s.split("\n").map(function (part, k, all) {
+        if (k === all.length - 1) return part;
+        var cut = part.length;
+        while (cut > 0 && part[cut - 1] === " ") cut--;
+        return br || part.length - cut >= 2 ? part.slice(0, cut) + "<br>\n" : part + "\n";
+      }).join("");
+    }
     // restore held pieces (they can contain other held pieces, e.g. code inside a link)
     for (var guard = 0; guard < 5 && /\u0001\d+\u0002/.test(s); guard++) {
       s = s.replace(/\u0001(\d+)\u0002/g, function (m, n) { return keep[+n]; });
@@ -145,15 +165,82 @@
     return s;
   }
 
+  /** Agent review 2026-12-13 W13: the same matches as the old link / image regexes
+   *  /!?\[text\]\(\s*<?url>?(?:\s+"title")?\s*\)/g (url = [^\s)>]+), but "[a](" or "![a](" repeated thousands of times no
+   *  longer re-scans the rest of the text from every "[" (that took seconds at 100 KB). fn(match, text, url, title). */
+  var LINK_HEAD = /\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*(<?)/y, IMG_HEAD = /!\[([^\]]*)\]\(\s*(<?)/y;
+  var LINK_TAIL = />?(?:\s+"([^"]*)")?\s*\)/y, URL_CH = /[^\s)>]/;
+  function replaceLinks(s, image, fn) {
+    var open = image ? "![" : "[", head = image ? IMG_HEAD : LINK_HEAD;
+    var out = "", last = 0, i = 0, close = -1, ends = null, tails = {};
+    while ((i = s.indexOf(open, i)) >= 0) {
+      if (image) {
+        if (close < i + 2) close = s.indexOf("]", i + 2);
+        if (close < 0) break;
+        if (s[close + 1] !== "(") { i = close + 1; continue; }
+      }
+      head.lastIndex = i;
+      var h = head.exec(s);
+      if (!h) { i++; continue; }
+      if (!ends) { // ends[k]: where a URL starting at k stops (computed once per pass)
+        ends = new Array(s.length + 1);
+        ends[s.length] = s.length;
+        for (var k = s.length - 1; k >= 0; k--) ends[k] = URL_CH.test(s[k]) ? ends[k + 1] : k;
+      }
+      var p = head.lastIndex, e = ends[p], u = s.slice(p, e);
+      if (!u) {
+        if (h[2]) u = "<"; else { i = image ? close + 1 : i + 1; continue; }
+      }
+      if (!tails.hasOwnProperty(e)) {
+        LINK_TAIL.lastIndex = e;
+        var t = LINK_TAIL.exec(s);
+        tails[e] = t ? { title: t[1], end: LINK_TAIL.lastIndex } : null;
+      }
+      var tl = tails[e];
+      if (!tl) { i = image ? close + 1 : i + 1; continue; }
+      out += s.slice(last, i) + fn(s.slice(i, tl.end), h[1], u, tl.title);
+      last = i = tl.end;
+    }
+    return last ? out + s.slice(last) : s;
+  }
+
   var MAX_NEST = 50; // nested quote / list levels rendered as such; deeper = plain text (GitHub stops far earlier in practice)
   var RE = {
-    fence: /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/,
-    heading: /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/,
+    // Agent review 2026-12-13 W13: fence and heading are small functions now (same results as the old regexes
+    // /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/ and /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/), because those
+    // regexes re-scanned a long run of spaces again and again: "# a" + 100 KB of spaces + "x" froze the tab for 20 s.
+    fence: { exec: fenceExec, test: function (l) { return !!fenceExec(l); } },
+    heading: { exec: headingExec, test: function (l) { return !!headingExec(l); } },
     hr: /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/,
     quote: /^ {0,3}> ?/,
     item: /^( *)([-*+]|\d{1,9}[.)])(?:([ \t]+)(.*)|$)/,
     delim: /^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$/
   };
+  function rtrim(t) { // trailing spaces / tabs off, without a regex that backtracks
+    var e = t.length;
+    while (e > 0 && (t[e - 1] === " " || t[e - 1] === "\t")) e--;
+    return e === t.length ? t : t.slice(0, e);
+  }
+  function fenceExec(l) {
+    var m = /^ {0,3}(`{3,}|~{3,})/.exec(l);
+    if (!m || l.indexOf("`", m[0].length) >= 0) return null;
+    return [l, m[1], /^\s*([^\s`]*)/.exec(l.slice(m[0].length))[1]];
+  }
+  function headingExec(l) {
+    var m = /^ {0,3}(#{1,6})(?![^ \t])/.exec(l);
+    if (!m) return null;
+    var rest = l.slice(m[0].length);
+    if (/[\n\r\u2028\u2029]/.test(rest)) return null;
+    var x = rtrim(rest).replace(/^[ \t]+/, "");
+    if (!x) return [l, m[1], rest ? "" : undefined];
+    var j = x.length, k;
+    while (j > 0 && x[j - 1] === "#") j--;
+    if (j < x.length && j > 0 && (x[j - 1] === " " || x[j - 1] === "\t")) {
+      for (k = j; k > 0 && (x[k - 1] === " " || x[k - 1] === "\t"); k--);
+      x = x.slice(0, k);
+    }
+    return [l, m[1], x];
+  }
   function indentOf(l) { return l.match(/^ */)[0].length; }
   function blank(l) { return !/\S/.test(l); }
   function cells(line) {
@@ -311,7 +398,7 @@
       var p = [l.replace(/^ +/, "")];
       i++;
       while (i < n && !blank(lines[i]) && !startsBlock(lines, i)) { p.push(lines[i].replace(/^ +/, "")); i++; }
-      var html = inline(p.join("\n").replace(/[ \t]+$/, ""));
+      var html = inline(rtrim(p.join("\n")));
       out.push(opts.tight ? html : "<p>" + html + "</p>");
     }
     return out.join("\n");

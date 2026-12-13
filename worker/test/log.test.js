@@ -13,6 +13,7 @@ const env = {
 };
 const FOLDER = "logs/2026-11-27/0140-deepesh--Conv-123-in"; // 20:10Z = 01:40 IST next day
 const CONTENTS = "https://api.github.com/repos/silicon-valley-mafia/agent-webchat-logs/contents/";
+const GH_EXISTS = '{"message":"Invalid request.\\n\\n\\"sha\\" wasn\'t supplied.","status":"422"}'; // GitHub's answer for an existing path
 
 const ACTS = [
   { id: "c|1", type: "event", name: "startConversation", timestamp: "2026-11-26T20:10:00Z", from: { id: "dl_abc", role: "user" } },
@@ -50,7 +51,9 @@ function mockFetch({ dlStatus = 200, putStatus = () => 201 } = {}) {
       attempts.set(path, n);
       const body = JSON.parse(init.body);
       puts.push({ path, body, text: new TextDecoder().decode(Uint8Array.from(atob(body.content), (c) => c.charCodeAt(0))) });
-      return new Response("{}", { status: putStatus(path, n) });
+      const st = putStatus(path, n);
+      if (typeof st === "object") return new Response(st.body, { status: st.status });
+      return new Response(st === 422 ? GH_EXISTS : "{}", { status: st });
     }
     throw new Error("unexpected fetch " + url);
   };
@@ -129,6 +132,14 @@ test("log: existing files (422) are skipped, never overwritten", async () => {
   const j = await (await worker.fetch(req({ conversationId: "Conv-123-in" }), env)).json();
   assert.deepEqual(j, { logged: true, folder: FOLDER, written: 2, total: 3, more: false });
   assert.equal(puts.length, 4, "one attempt each, no retries on 422");
+});
+
+// Agent review 2026-12-13: only GitHub's "sha wasn't supplied" 422 means the file is there; any other 422 wrote nothing.
+test("log: a 422 that is not 'already exists' is a failure, not 'written'", async () => {
+  mockFetch({ putStatus: (p) => (p.includes("/0002-") ? { status: 422, body: '{"message":"Invalid request.\\n\\nFor \'properties/content\', nil is not a string."}' } : 201) });
+  const res = await worker.fetch(req({ conversationId: "Conv-123-in" }), env);
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { logged: false, error: "github_write_422", folder: FOLDER, total: 1 });
 });
 
 test("log: replaying from 0 after a lost `since` is idempotent", async () => {

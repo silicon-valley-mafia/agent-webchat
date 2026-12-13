@@ -469,6 +469,19 @@
     });
     paintStaged();
   }
+  // Agent review 2026-12-13 (data loss): staged files belong to the chat they were added in. Switching chats parks
+  // them with that chat (by conversation id) and brings back the other chat's own files, and only the chat on screen
+  // takes them - files staged in chat A no longer go out with the next message in chat B.
+  var stagedBy = {};
+  function switchStaged(from, to) {
+    var a = from && from.conversationId, b = to && to.conversationId;
+    if (a === b) return;
+    if (a && staged.length) stagedBy[a] = staged;
+    staged = (b && stagedBy[b]) || [];
+    if (b) delete stagedBy[b];
+    paintStaged();
+  }
+  function hasStagedFor(s) { return !!s && s === current && staged.length > 0; }
   function takeStaged() {
     var files = staged.map(function (x) { return x.file; });
     staged.forEach(function (x) { if (x.url) URL.revokeObjectURL(x.url); });
@@ -673,7 +686,7 @@
             return;
           }
           // Enter with an empty send box but staged files: send the files
-          if (type === "WEB_CHAT/SUBMIT_SEND_BOX" && s && staged.length && !sendBoxText(s).trim()) {
+          if (type === "WEB_CHAT/SUBMIT_SEND_BOX" && hasStagedFor(s) && !sendBoxText(s).trim()) {
             storeApi.dispatch({ type: "DIRECT_LINE/POST_ACTIVITY", meta: { method: "keyboard" }, payload: { activity: { type: "message", text: "" } } });
             return;
           }
@@ -700,7 +713,7 @@
 
           var queued = !!(action.meta && action.meta.awQueued);
           // staged files join the typed message (TODO #10)
-          if (staged.length && !queued) {
+          if (hasStagedFor(s) && !queued) {
             act = Object.assign({}, act, { attachments: (act.attachments || []).concat(toAttachments(takeStaged())) });
             action = Object.assign({}, action, { payload: Object.assign({}, action.payload, { activity: act }) });
           }
@@ -958,6 +971,7 @@
       s.observer.observe(s.mount, { childList: true, subtree: true });
     }
 
+    switchStaged(previous, s);
     current = s;
     rememberSession(s);
     markClosed(false);
@@ -978,6 +992,7 @@
     if (!(p && R && R.park(p, s.conversationId))) stopSession(p, true);
     el.chatWrap.innerHTML = "";
     el.chatWrap.appendChild(s.mount);
+    switchStaged(p, s);
     current = s;
     markClosed(false);
     try { renderChat(s); } catch (e) {}
@@ -1209,6 +1224,7 @@
     el.who.textContent = "";
     sessionButtons(false);
     takeStaged();
+    stagedBy = {};
     paintWork();
     setLogState("");
     closePanel();

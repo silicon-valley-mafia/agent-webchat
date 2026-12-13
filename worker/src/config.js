@@ -195,7 +195,29 @@ export function normalizeConfig(raw) {
   if (gh !== undefined) out.idleExpireHours = gh;
   const repos = normRepos(raw && raw.repos);
   if (Object.keys(repos).length) out.repos = repos;
+  // W5 (owner 2026-12-14: "a cap that can be changed in settings"): upload cap in MB for people without their own
+  // uploadMaxMB; 0 = no cap. Set on the admin page (Settings tab); absent = the Worker var PERSON_UPLOAD_DEFAULT_MB.
+  const ud = raw && raw.uploadDefaultMB;
+  if (Number.isInteger(ud) && ud >= 0 && ud <= 100000) out.uploadDefaultMB = ud;
   return out;
+}
+
+/**
+ * W5: the upload cap (MB) for people without their own uploadMaxMB, or null = no cap.
+ *   1. config/people.json uploadDefaultMB (admin page; 0 = no cap)  2. Worker var PERSON_UPLOAD_DEFAULT_MB ("off" = none)
+ *   3. 100. Admin codes are never capped (see uploadRules); parts stay under 100 MB, never Git LFS.
+ */
+export const DEFAULT_PERSON_UPLOAD_MB = 100;
+export function envUploadDefaultMB(env) {
+  const v = String((env && env.PERSON_UPLOAD_DEFAULT_MB) ?? "").trim().toLowerCase();
+  if (v === "off" || v === "0" || v === "none") return null;
+  const n = parseInt(v, 10);
+  return n >= 1 && n <= 100000 ? n : DEFAULT_PERSON_UPLOAD_MB;
+}
+export function uploadDefaultMB(env, cfgData) {
+  const g = cfgData ? cfgData.uploadDefaultMB : undefined;
+  if (Number.isInteger(g)) return g === 0 ? null : g;
+  return envUploadDefaultMB(env);
 }
 
 /** -> {off:true} | {data} | {data, stale:true} | {error}. */

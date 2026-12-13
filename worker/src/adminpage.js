@@ -37,7 +37,7 @@
  * else the config token), one commit each, re-applied on a parallel change.
  */
 import { identify, rateLimited, json, people as secretPeople } from "./index.js";
-import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS } from "./config.js";
+import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS, envUploadDefaultMB } from "./config.js";
 import { normRoot } from "./repofile.js";
 import { readPeopleFile, writePeopleFile, retryPause, peopleHistory } from "./peopleadmin.js";
 import { ghHeaders } from "./index.js";
@@ -186,6 +186,13 @@ export function applyAdminChange(raw0, ch) {
     for (const k of drop) delete a[k];
     Object.assign(a, set);
     if (!Object.keys(a).length) delete raw.agents[ch.id];
+    return { raw };
+  }
+  if (ch.op === "setUploadDefault") { // W5: upload cap for people without their own (null = back to the Worker default)
+    if (ch.mb === null || ch.mb === undefined || ch.mb === "") { delete raw.uploadDefaultMB; return { raw }; }
+    const n = typeof ch.mb === "number" ? ch.mb : /^\s*\d+\s*$/.test(String(ch.mb)) ? parseInt(ch.mb, 10) : NaN;
+    if (!Number.isInteger(n) || n < 0 || n > 100000) return { error: "bad_mb" };
+    raw.uploadDefaultMB = n;
     return { raw };
   }
   if (ch.op === "setAdminPage") {
@@ -400,7 +407,8 @@ export function adminView(raw, env, registry) {
     artifactsMaxMB: rr.artifactsMaxMB ?? null, artifactsWarnMB: rr.artifactsWarnMB ?? null,
     logs: Array.isArray(rr.logs) ? rr.logs : typeof rr.logs === "string" ? [rr.logs] : [], // TODO-6 #201
     oldLogs: Array.isArray(rr.oldLogs) ? rr.oldLogs.filter((x) => typeof x === "string") : [],
-    envLogs: typeof env.LOG_REPO === "string" ? env.LOG_REPO : "", envArtifacts: typeof env.ARTIFACT_REPO === "string" ? env.ARTIFACT_REPO : "" };
+    envLogs: typeof env.LOG_REPO === "string" ? env.LOG_REPO : "", envArtifacts: typeof env.ARTIFACT_REPO === "string" ? env.ARTIFACT_REPO : "",
+    uploadDefaultMB: Number.isInteger(r.uploadDefaultMB) ? r.uploadDefaultMB : null, envUploadDefaultMB: envUploadDefaultMB(env) }; // W5
   return { idle: { global: cfg.idleExpireHours, envDefault: envDefault === undefined ? 24 : envDefault, agents, people }, who: adminWho(env), shared };
 }
 
@@ -508,6 +516,13 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
       return json(r, r.error ? r.status || 400 : 200, origin);
     }
     const r = await changeConfig(env, { op: "setOldLogs", oldLogs: body.oldLogs }, "admin: old logs repos (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  if (body.op === "setUploadDefault") { // W5: owner only; applies within the config cache time (about a minute)
+    if (role !== "owner") return json({ error: "owner_only" }, 403, origin);
+    const mb = body.mb === null || body.mb === undefined || body.mb === "" ? null : body.mb;
+    const r = await changeConfig(env, { op: "setUploadDefault", mb },
+      "admin: upload cap " + (mb === null ? "= Worker default" : String(mb) === "0" ? "off" : "= " + String(mb).slice(0, 8) + " MB") + " (admin page, by " + by + ")");
     return json(r, r.error ? r.status || 400 : 200, origin);
   }
   if (body.op === "setFiles" || body.op === "setHeader" || body.op === "setRepos" || body.op === "getRaw" || body.op === "setRaw") {

@@ -63,6 +63,46 @@ export function newUploadId(env, now = Date.now()) {
   return p.date.replace(/-/g, "") + "-" + p.time.replace(/:/g, "") + "-" + rnd;
 }
 
+// ---- W5 (owner yes 2026-12-14): signed upload ticket ----
+// /artifact begin signs what it allowed (upload id, conversation, person, repo, file name, size, part size, part
+// count); every /artifact/put and the manifest must carry that ticket and stay inside it. Before, a put trusted its
+// own n / name and any body up to 100 MB, so per-person and global caps could be bypassed. Ticket key: the Worker
+// secret UPLOAD_TICKET_KEY, else OWNER_PEPPER, else DIRECTLINE_SECRET (always set), never sent to the page.
+// Parts stay under 100 MB (MAX_PART) and go through the contents API: Git LFS is never used.
+const TICKET_TTL_MS = 2 * 86400000;
+const te = new TextEncoder();
+const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+function ticketSecret(env) { return env.UPLOAD_TICKET_KEY || env.OWNER_PEPPER || env.DIRECTLINE_SECRET || env.ACCESS_CODE || ""; }
+async function ticketMac(env, text) {
+  const key = await crypto.subtle.importKey("raw", te.encode("agent-webchat upload ticket\n" + ticketSecret(env)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, te.encode(text)));
+}
+export async function signTicket(env, t, now = Date.now()) {
+  const body = b64u(te.encode(JSON.stringify({ ...t, e: now + TICKET_TTL_MS })));
+  return body + "." + b64u(await ticketMac(env, body));
+}
+/** -> the ticket's fields, or null (bad signature, expired, malformed). */
+export async function readTicket(env, ticket, now = Date.now()) {
+  if (typeof ticket !== "string" || ticket.length > 2000 || !ticketSecret(env)) return null;
+  const [body, mac] = ticket.split(".");
+  if (!body || !mac) return null;
+  let want, got;
+  try { want = await ticketMac(env, body); got = unb64u(mac); } catch (e) { return null; }
+  if (got.length !== want.length) return null;
+  let d = 0;
+  for (let i = 0; i < want.length; i++) d |= want[i] ^ got[i];
+  if (d) return null;
+  let t;
+  try { t = JSON.parse(new TextDecoder().decode(unb64u(body))); } catch (e) { return null; }
+  return t && typeof t === "object" && Number(t.e) > now ? t : null;
+}
+/** Largest base64 body allowed for part i (1-based) of a ticket. */
+export function partLimit(t, i) {
+  const bytes = i < t.n ? t.pb : t.z - (t.n - 1) * t.pb;
+  return 4 * Math.ceil(Math.max(0, bytes) / 3);
+}
+
 /** Upload ids are minted by /artifact begin; accept them for 2 days. */
 export function uploadIdOk(env, id, now = Date.now()) {
   const m = typeof id === "string" ? UPLOAD_ID_RE.exec(id) : null;
@@ -149,11 +189,15 @@ export async function handleArtifact(env, origin, person, body) {
     const uploadId = newUploadId(env);
     const folder = artifactFolder(person, id, uploadId, agentNum(env));
     const names = Array.from({ length: n }, (_, i) => partName(name, i + 1, n));
-    return json({ enabled: true, repo: pick.repo, uploadId, folder, partBytes: pb, parts: n, names, maxBody: MAX_BODY }, 200, origin);
+    const ticket = await signTicket(env, { u: uploadId, c: id, s: person.slug, r: pick.repo, f: name, z: size, pb, n }); // W5
+    return json({ enabled: true, repo: pick.repo, uploadId, folder, partBytes: pb, parts: n, names, maxBody: MAX_BODY, ticket }, 200, origin);
   }
 
   if (body.op === "manifest") {
     if (!uploadIdOk(env, body.uploadId)) return json({ error: "bad_upload_id" }, 400, origin);
+    const t = await readTicket(env, body.ticket); // W5: the manifest describes exactly the upload begin allowed
+    if (!t) return json({ error: "ticket_required", message: "Reload the page, then upload again." }, 400, origin);
+    if (t.u !== body.uploadId || t.c !== id || t.s !== person.slug || t.f !== name || t.z !== size || t.n !== n || (body.repo && t.r !== body.repo)) return json({ error: "ticket_mismatch" }, 403, origin);
     const parts = Array.isArray(body.parts) ? body.parts : null;
     if (!parts || parts.length !== n) return json({ error: "bad_parts" }, 400, origin);
     const clean = parts.map((p, i) => ({
@@ -223,6 +267,11 @@ export async function handleArtifactPut(request, env, origin, person, url) {
   if (!CONV_RE.test(id)) return json({ error: "bad_conversation_id" }, 400, origin);
   if (!uploadIdOk(env, uploadId)) return json({ error: "bad_upload_id" }, 400, origin);
   if (!(n >= 1 && n <= MAX_PARTS && i >= 1 && i <= n)) return json({ error: "bad_part" }, 400, origin);
+  // W5: the put must stay inside what /artifact begin signed
+  const t = await readTicket(env, q.get("ticket") || "");
+  if (!t) return json({ error: "ticket_required", message: "Reload the page, then upload again." }, 400, origin);
+  const fname0 = safeFileName(q.get("name"));
+  if (t.u !== uploadId || t.c !== id || t.s !== person.slug || t.f !== fname0 || t.n !== n || t.r !== (q.get("repo") || t.r)) return json({ error: "ticket_mismatch" }, 403, origin);
   const ctype = request.headers.get("Content-Type") || "";
   // W3: the old JSON body (a page from before the fix) is refused, not passed through
   if (/application\/json/i.test(ctype)) return json({ error: "old_page", message: "Reload the page, then upload again." }, 415, origin);
@@ -230,9 +279,10 @@ export async function handleArtifactPut(request, env, origin, person, url) {
   const len = parseInt(request.headers.get("Content-Length") || "", 10);
   if (!(len > 0)) return json({ error: "length_required" }, 411, origin);
   if (len > MAX_BODY) return json({ error: "too_large", max: MAX_BODY }, 413, origin);
+  if (len > partLimit(t, i)) return json({ error: "too_large_for_ticket", max: partLimit(t, i) }, 413, origin); // W5
   if (!request.body) return json({ error: "empty_body" }, 400, origin);
 
-  const repo = resolvePoolRepo(env, q.get("repo") || ""); // TODO #70: only repos of the pool
+  const repo = resolvePoolRepo(env, t.r); // TODO #70: only repos of the pool; W5: the repo begin picked
   if (!repo) return json({ error: "bad_repo" }, 400, origin);
   const fname = safeFileName(q.get("name"));
   const path = artifactFolder(person, id, uploadId, agentNum(env)) + "/" + partName(fname, i, n);

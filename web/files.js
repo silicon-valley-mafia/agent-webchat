@@ -284,7 +284,8 @@
         // W3: only the raw base64; the Worker wraps it and names message/branch/identity itself
         var body = new Blob([v[0]], { type: "text/plain" });
         var qs = "conversationId=" + encodeURIComponent(ctx.conversationId) + "&uploadId=" + encodeURIComponent(art.uploadId) +
-          "&name=" + encodeURIComponent(file.name || "file") + "&i=" + i + "&n=" + n + (art.repo ? "&repo=" + encodeURIComponent(art.repo) : ""); // TODO #70
+          "&name=" + encodeURIComponent(file.name || "file") + "&i=" + i + "&n=" + n + (art.repo ? "&repo=" + encodeURIComponent(art.repo) : "") + // TODO #70
+          (art.ticket ? "&ticket=" + encodeURIComponent(art.ticket) : ""); // W5: signed by begin
         var attempt = function (k) {
           return fetch(ctx.base + "/artifact/put?" + qs, { method: "POST", headers: { "X-Access-Code": ctx.code, "Content-Type": "text/plain" }, body: body })
             .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); },
@@ -303,7 +304,7 @@
         return fetch(ctx.base + "/artifact", {
           method: "POST",
           headers: { "X-Access-Code": ctx.code, "Content-Type": "application/json" },
-          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: wholeOk ? whole.hex() : "", parts: results, attempt: art.attempt || 0, repo: art.repo || "", source: art.source || "" })
+          body: JSON.stringify({ op: "manifest", conversationId: ctx.conversationId, uploadId: art.uploadId, name: file.name || "file", size: file.size, type: file.type, sha256: wholeOk ? whole.hex() : "", parts: results, attempt: art.attempt || 0, repo: art.repo || "", source: art.source || "", ticket: art.ticket || "" })
         }).then(function (r) { return r.ok; }, function () { return false; });
       })
       .then(function (manifestOk) {

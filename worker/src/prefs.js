@@ -33,15 +33,23 @@ export function prefsPath(slug) {
   return "prefs/" + slug + ".json";
 }
 
+/** Pure: first n UTF-16 units without cutting an emoji in half (bug hunt 14, 2026-12-13: a name ending in an emoji
+ *  at the limit kept half of it, saved as "\ufffd"). Same rule as web/prefs.js so both sides agree on a name. */
+export function cutText(s, n) {
+  let out = String(s).slice(0, n);
+  if (/[\ud800-\udbff]$/.test(out)) out = out.slice(0, -1);
+  return out;
+}
+
 /** Pure: one chat name, cleaned (one line, trimmed, max PREFS_TITLE_MAX). "" = no name. */
 export function cleanTitle(v) {
   if (typeof v !== "string") return "";
-  return v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, PREFS_TITLE_MAX).trim();
+  return cutText(v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim(), PREFS_TITLE_MAX).trim();
 }
 
 /** Pure: one group name (#197), cleaned like a chat name but max PREFS_GROUP_MAX. */
 export function cleanGroup(v) {
-  return cleanTitle(v).slice(0, PREFS_GROUP_MAX).trim();
+  return cutText(cleanTitle(v), PREFS_GROUP_MAX).trim();
 }
 
 /** Pure: a stored/sent prefs object -> only the known keys with valid values. */

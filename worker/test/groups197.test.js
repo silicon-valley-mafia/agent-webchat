@@ -105,3 +105,22 @@ test("#197 group limit: a 51st group is refused (nothing written), existing grou
   const P = globalThis.AgentPrefs;
   assert.equal(P.GROUPS_MAX, PREFS_GROUPS_MAX, "page and Worker agree on the limit");
 });
+
+// Bug hunt 14 (2026-12-13): a chat / group name ending in an emoji at the length limit kept half of the emoji
+// (a lone surrogate, saved as "\ufffd"). Worker and page must cut the same way.
+import { cleanTitle as wTitle14, PREFS_TITLE_MAX as TMAX14 } from "../src/prefs.js";
+test("bug hunt 14: names are never cut in the middle of an emoji (Worker and page agree)", () => {
+  const P = globalThis.AgentPrefs;
+  const lone = (s) => /[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(s);
+  const t = "a".repeat(TMAX14 - 1) + "😀b";
+  const g = "x".repeat(PREFS_GROUP_MAX - 1) + "📁 more";
+  assert.equal(lone(wTitle14(t)), false);
+  assert.equal(wTitle14(t), "a".repeat(TMAX14 - 1));
+  assert.equal(lone(cleanGroup(g)), false);
+  assert.equal(cleanGroup(g), "x".repeat(PREFS_GROUP_MAX - 1));
+  assert.equal(P.cleanTitle(t), wTitle14(t), "page = Worker (title)");
+  assert.equal(P.cleanGroup(g), cleanGroup(g), "page = Worker (group)");
+  const fits = "a".repeat(TMAX14 - 2) + "😀";
+  assert.equal(wTitle14(fits), fits, "an emoji that fits is kept whole");
+  assert.equal(P.cleanTitle(fits), fits);
+});

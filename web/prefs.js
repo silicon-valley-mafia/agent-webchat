@@ -20,10 +20,16 @@
     for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
     return s ? "c" + h.toString(36) + s.length : "";
   }
-  function cleanTitle(v) {
-    return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).trim() : "";
+  /** First n UTF-16 units without cutting an emoji in half (bug hunt 14; same rule as the Worker's cutText). */
+  function cutText(s, n) {
+    var out = String(s).slice(0, n);
+    if (/[\ud800-\udbff]$/.test(out)) out = out.slice(0, -1);
+    return out;
   }
-  function cleanGroup(v) { return cleanTitle(v).slice(0, GROUP_MAX).trim(); }
+  function cleanTitle(v) {
+    return typeof v === "string" ? cutText(v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim(), TITLE_MAX).trim() : "";
+  }
+  function cleanGroup(v) { return cutText(cleanTitle(v), GROUP_MAX).trim(); }
   /** Merge two patches (later wins; a removed name / group stays removed; collapsed = the later list). */
   function addPatch(a, b) {
     var out = { titles: {}, groups: {} }, k;

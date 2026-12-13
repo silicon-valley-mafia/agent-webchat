@@ -48,6 +48,8 @@ jobs:
       HAS_SYSTEM_PAT: ${{ secrets.AGENT_SYSTEM_PAT != '' }}
       HAS_AGENT_SECRETS: ${{ secrets.AGENT_SECRETS != '' }}
       HAS_APPS: ${{ secrets.LOGS_APP_KEY != '' || secrets.OPS_APP_KEY != '' }}
+      HAS_LOGS_APP: ${{ secrets.LOGS_APP_KEY != '' }}
+      HAS_OPS_APP: ${{ secrets.OPS_APP_KEY != '' }}
       HAS_PEOPLE_TOKEN: ${{ secrets.PEOPLE_WRITE_TOKEN != '' }}
       HAS_IDENTITY_KEY: ${{ secrets.IDENTITY_KEY != '' }}
     steps:
@@ -190,6 +192,40 @@ jobs:
         run: |
           printf '%s' "$OWNER_FILES" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s);if(!Array.isArray(a)||!a.every(x=>typeof x==="string"&&x.split("/").filter(Boolean).length>=2&&!x.includes("..")))throw 0;console.log("OWNER_FILES OK: "+a.length+" allowed folders")}catch(e){console.error("OWNER_FILES must be a JSON array like [\"owner/repo/docs/\", \"owner/other-repo/\"]");process.exit(1)}})'
           printf '%s' "$OWNER_FILES" | npx --yes wrangler@3.90.0 secret put OWNER_FILES
+      # W25 (agent review 2026-12-13, owner yes 2026-12-14): deleting a GitHub secret used to leave the Worker's copy
+      # working forever (a removed ACCESS_CODES kept every old code alive). Worker secrets of this MANAGED list whose
+      # GitHub secret is gone are deleted. Never touched: DIRECTLINE_SECRET / ACCESS_CODE (always set above),
+      # OWNER_PEPPER / IDENTITY_KEY (every stored code hash depends on them), DL_* and anything not on the list.
+      # W25_PRUNE (repo variable): "report" (default until the first report is checked) lists what WOULD go,
+      # "on" deletes, "off" skips.
+      - name: Remove Worker secrets whose GitHub secret is gone (W25)
+        if: env.CF_TOKEN != '' && vars.W25_PRUNE != 'off'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PRUNE: ${{ vars.W25_PRUNE || 'report' }}
+        run: |
+          set -euo pipefail
+          gone=""
+          add() { [ "$1" = "true" ] || gone="$gone $2"; }
+          add "$HAS_ACCESS_CODES" ACCESS_CODES; add "$HAS_AGENTS" AGENTS; add "$HAS_AGENT_SECRETS" AGENT_SECRETS
+          add "$HAS_ARTIFACT_TOKEN" ARTIFACT_REPO_TOKEN; add "$HAS_FILE_TOKEN" FILE_READ_TOKEN
+          add "$HAS_SYSTEM_PAT" AGENT_SYSTEM_PAT; add "$HAS_PEOPLE_TOKEN" PEOPLE_WRITE_TOKEN; add "$HAS_OWNER_FILES" OWNER_FILES
+          add "$HAS_LOG_TOKEN" LOG_REPO_TOKEN
+          add "$HAS_LOGS_APP" LOGS_APP_ID; add "$HAS_LOGS_APP" LOGS_APP_KEY; add "$HAS_OPS_APP" OPS_APP_ID; add "$HAS_OPS_APP" OPS_APP_KEY
+          on_worker=$( (npx --yes wrangler@3.90.0 secret list 2>/dev/null || true) | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const i=s.indexOf("[");try{const a=JSON.parse(s.slice(i));console.log(a.map(x=>x.name).join(" "))}catch(e){console.log("?")}})')
+          if [ "$on_worker" = "?" ]; then echo "::warning::could not read the Worker's secret list - nothing removed"; exit 0; fi
+          todo=""
+          for n in $gone; do case " $on_worker " in *" $n "*) todo="$todo $n";; esac; done
+          if [ -z "$todo" ]; then echo "W25: no stale Worker secrets"; echo "### W25: no stale Worker secrets" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          if [ "$PRUNE" != "on" ]; then
+            echo "::warning::W25 report only (W25_PRUNE=$PRUNE): these Worker secrets have no GitHub secret any more and WOULD be removed:$todo"
+            echo "### W25 report: would remove:$todo" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for n in $todo; do npx --yes wrangler@3.90.0 secret delete "$n" </dev/null; echo "W25: removed $n"; done
+          echo "### W25: removed$todo" >> "$GITHUB_STEP_SUMMARY"
       - name: Optional features status
         if: env.CF_TOKEN != ''
         run: |

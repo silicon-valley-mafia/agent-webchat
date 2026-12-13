@@ -229,3 +229,5 @@ test("bug hunt 2026-12-13: retryPause waits 0 / step*i (capped), RETRY_WAIT_MS 0
   await retryPause(3, { RETRY_WAIT_MS: "0" });
   assert.ok(Date.now() - t0 < 50, "0 = no wait");
 });
+
+import "./admin202.test.js"; // TODO-6 #202: Needs attention + keys 1-6

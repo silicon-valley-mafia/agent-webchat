@@ -36,6 +36,9 @@
     [data-panel="settings"] textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Consolas, monospace; font-size: 13px; margin: 6px 0; }
     [data-panel="settings"] input[type="number"] { width: 7em; }
     [data-panel="settings"] label { display: block; margin: 6px 0; }
+    #attnlist { margin: 4px 0; padding-left: 0; list-style: none; }
+    #attnlist li { margin: 4px 0; }
+    #attnlist li.a-bad a { color: var(--bad); }
   </style>
 </head>
 <body>
@@ -66,6 +69,12 @@
       <div id="adminoff" hidden></div>
 
       <div data-panel="status">
+        <section class="card" id="attn" hidden>
+          <h2>Needs attention</h2>
+          <ul id="attnlist"></ul>
+          <p class="muted" id="attnnone">✅ Nothing right now.</p>
+          <p class="muted">Tip: keys 1-6 switch tabs.</p>
+        </section>
         <section class="card">
           <h2>Status</h2>
           <div id="status"></div>

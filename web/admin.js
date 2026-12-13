@@ -522,6 +522,35 @@
     f.appendChild(bar);
     return f;
   }
+  // W6 (owner 2026-12-14, numbers configurable): wrong-code guard. After N wrong access codes in a minute from one
+  // network, every code from there is refused for the rest of that minute. 0 = guard off (one-click emergency switch).
+  function codeGuardCard(s, isOwnerCode) {
+    var f = el("fieldset"); f.appendChild(el("legend", "Wrong-code guard (brute-force protection)"));
+    var envN = s.envWrongCodePerMin, envP = s.envIpv6Prefix;
+    var n = s.wrongCodePerMin == null ? envN : s.wrongCodePerMin, p = s.ipv6Prefix == null ? envP : s.ipv6Prefix;
+    f.appendChild(el("p", "Now: " + (n === 0 ? "OFF" : n + " wrong codes per minute") + (s.wrongCodePerMin == null ? " (Worker default)" : "") +
+      "; IPv6 grouped per /" + p + (s.ipv6Prefix == null ? " (Worker default)" : "") +
+      ". After that many wrong codes from one network, every code from there waits a minute. Applies within about a minute.", "muted"));
+    var i = el("input"); i.type = "number"; i.min = "0"; i.max = "1000"; i.id = "wcpm"; i.value = s.wrongCodePerMin == null ? "" : s.wrongCodePerMin;
+    var l = el("label", "Wrong codes per minute (0 = off) "); l.appendChild(i); f.appendChild(l);
+    var j6 = el("input"); j6.type = "number"; j6.min = "16"; j6.max = "128"; j6.id = "v6p"; j6.value = s.ipv6Prefix == null ? "" : s.ipv6Prefix;
+    var l2 = el("label", " IPv6 group /prefix (128 = per address) "); l2.appendChild(j6); f.appendChild(l2);
+    var bar = el("div", null, "bar");
+    function btn(text, body, title) {
+      var b = el("button", text); b.type = "button"; b.disabled = !isOwnerCode; if (title) b.title = title;
+      b.addEventListener("click", function () {
+        var q = body || { wrongCodePerMin: i.value === "" ? null : Number(i.value), ipv6Prefix: j6.value === "" ? null : Number(j6.value) };
+        q.op = "setCodeGuard"; b.disabled = true;
+        call(q).then(function (r) { b.disabled = false; if (r.error) say(api.why(r), "bad"); else { say("Saved - works within about a minute.", "good"); load(); } });
+      });
+      bar.appendChild(b);
+    }
+    btn("Save guard");
+    btn("\u26d4 Guard off", { wrongCodePerMin: 0 }, "One click: no wrong-code limit (emergency, e.g. you are locked out on a shared network)");
+    btn("\u21a9 Worker defaults", { wrongCodePerMin: null, ipv6Prefix: null }, "Remove both settings: Worker defaults (" + envN + "/min, /" + envP + ")");
+    f.appendChild(bar);
+    return f;
+  }
   function paintSettings() {
     var d = st.data, box = $("setpeople"), sh = $("setshared");
     box.innerHTML = ""; sh.innerHTML = "";
@@ -569,6 +598,7 @@
     }
     sh.appendChild(af);
     sh.appendChild(uploadCapCard(s, isOwnerCode));
+    sh.appendChild(codeGuardCard(s, isOwnerCode)); // W6
     sh.appendChild(reposCard(s, isOwnerCode, ta));
     sh.appendChild(historyCard(isOwnerCode));
     $("rawload").disabled = !isOwnerCode;

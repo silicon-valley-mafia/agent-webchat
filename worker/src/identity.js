@@ -23,7 +23,7 @@
  * and the agent can't check the proof itself (it has no key). The same text lands in the logs repo and in the agent's
  * own transcripts. Names only: never the access code or its hash.
  */
-import { identify, rateLimited, json } from "./index.js";
+import { identify, rateLimited, json, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 
 export const ID_VERSION = "aw1";
 export const ID_MARK = "identity: written by the agent-webchat server; editing any line breaks the proof";
@@ -144,11 +144,12 @@ export async function verifyIdentity(env, text) {
 export async function handleVerify(request, env, origin) {
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, request.headers.get("X-Access-Code") || "");
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   if (!person.admin) return json({ error: "admin_only" }, 403, origin);

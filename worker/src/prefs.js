@@ -16,7 +16,7 @@
  * Off: PREFS = "off" in wrangler.toml (also off without LOG_REPO / LOG_REPO_TOKEN) -> {off:true}; the page then
  * keeps everything per browser as before.
  */
-import { identify, rateLimited, json, ghHeaders, contentsUrl, b64utf8, CONV_RE } from "./index.js";
+import { identify, rateLimited, json, ghHeaders, contentsUrl, b64utf8, CONV_RE, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 import { retryPause } from "./peopleadmin.js";
 
 export const PREFS_TITLE_MAX = 80; // characters per chat name
@@ -190,11 +190,12 @@ export async function savePrefs(env, slug, patch, now = Date.now()) {
 export async function handlePrefs(request, env, origin, now = Date.now()) {
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, request.headers.get("X-Access-Code") || "");
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   if (!prefsOn(env)) return json({ off: true }, 200, origin);

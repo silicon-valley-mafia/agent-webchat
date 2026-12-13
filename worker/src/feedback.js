@@ -9,7 +9,7 @@
  * Limits: FEEDBACK_MAX characters; FEEDBACK_RATE_PER_MIN (default 5) per IP on top of the API limit.
  * Off: FEEDBACK = "off" in wrangler.toml (also off without LOG_REPO / LOG_REPO_TOKEN) -> {saved:false, error}.
  */
-import { identify, rateLimited, json, createOnly, localParts, CONV_RE } from "./index.js";
+import { identify, rateLimited, json, createOnly, localParts, CONV_RE, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 
 export const FEEDBACK_KINDS = ["bug", "idea", "question", "other"];
 export const FEEDBACK_MAX = 8000;
@@ -66,11 +66,12 @@ export function feedbackInput(body) {
 export async function handleFeedback(request, env, origin, now = Date.now()) {
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, request.headers.get("X-Access-Code") || "");
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   if (!feedbackOn(env)) return json({ saved: false, error: "feedback_disabled" }, 400, origin);

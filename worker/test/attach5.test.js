@@ -61,7 +61,7 @@ test("#5 uploadArtifact: whole-file hash is incremental and sent for every size;
   assert.deepEqual(man.parts.map((p) => p.bytes), [1500, 1500, 1500, 500]);
   assert.equal(man.parts[3].sha256, sha(data.subarray(4500)));
   const puts = calls.filter((c) => c.url.includes("/artifact/put"));
-  const rebuilt = Buffer.concat(puts.map((c) => Buffer.from(JSON.parse(c.body).content, "base64")));
+  const rebuilt = Buffer.concat(puts.map((c) => Buffer.from(c.body, "base64"))); // W3: raw base64
   assert.deepEqual(new Uint8Array(rebuilt), data);
 });
 

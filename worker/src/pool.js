@@ -32,9 +32,11 @@ const NULL_TTL_MS = 60000;
 const RESERVE_MS = 60 * 60000;
 
 let sizes = new Map(); // repo -> {at, kb}
+let branches = new Map(); // W3: repo -> default branch (read with the size)
 let reserved = new Map(); // repo -> [{at, mb}]
 export function _resetPoolCache() {
   sizes = new Map();
+  branches = new Map();
   reserved = new Map();
 }
 
@@ -89,12 +91,27 @@ export async function repoSizeKB(env, repo, now = Date.now(), token = null) {
     if (r.ok) {
       const j = await r.json();
       kb = j && Number.isFinite(j.size) ? j.size : null;
+      if (j && typeof j.default_branch === "string" && j.default_branch) branches.set(repo, j.default_branch); // W3
     }
   } catch (e) {
     kb = null;
   }
   sizes.set(repo, { at: now, kb });
   return kb;
+}
+
+/**
+ * W3 (agent review 2026-12-13): the branch an uploaded part is written to. The Worker names it itself (last key of the
+ * JSON it sends), so a code holder can't point a part at another branch. ARTIFACT_BRANCH wins; else the repo's default
+ * branch (read once per isolate, together with the size); "main" if GitHub can't be read.
+ */
+export async function repoBranch(env, repo, token = null) {
+  if (env && env.ARTIFACT_BRANCH) return String(env.ARTIFACT_BRANCH);
+  if (!branches.has(repo)) {
+    await repoSizeKB(env, repo, Date.now() + TTL_MS * 2, token); // forces a fresh read
+    if (!branches.has(repo)) branches.set(repo, ""); // unreadable: "main", one read per isolate
+  }
+  return branches.get(repo) || "main";
 }
 
 function reservedMB(repo, now) {

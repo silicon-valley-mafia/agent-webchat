@@ -97,11 +97,11 @@ test("#70 /artifact: begin picks the repo; parts and manifest go to that repo; f
   assert.equal(b.status, 200);
   assert.equal(j.repo, R2);
   const put = (repo) => {
-    const body = JSON.stringify({ message: "m", content: "AAAA" });
+    const body = "AAAA"; // W3: raw base64
     const q = "conversationId=Conv-1&uploadId=" + j.uploadId + "&name=a.bin&i=1&n=1" + (repo ? "&repo=" + encodeURIComponent(repo) : "");
     return worker.fetch(new Request("https://w.example/artifact/put?" + q, {
       method: "POST",
-      headers: { Origin: ORIGIN, "X-Access-Code": "owner-code", "Content-Type": "application/json", "Content-Length": String(body.length) },
+      headers: { Origin: ORIGIN, "X-Access-Code": "owner-code", "Content-Type": "text/plain", "Content-Length": String(body.length) },
       body,
     }), env, {});
   };

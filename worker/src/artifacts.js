@@ -3,7 +3,7 @@
  * Split out of index.js; shares its helpers (imported below, used only at call time).
  */
 import { json, createOnly, contentsUrl, ghHeaders, localParts, CONV_RE, agentNum } from "./index.js";
-import { pickArtifactRepo, resolvePoolRepo } from "./pool.js"; // TODO #70 (artifacts repo pool)
+import { pickArtifactRepo, resolvePoolRepo, repoBranch } from "./pool.js"; // TODO #70 (artifacts repo pool)
 
 // ---------- attached files -> artifact repo ----------
 // The browser base64-encodes each part and sends the complete GitHub "create file" JSON body.
@@ -186,7 +186,33 @@ export async function handleArtifact(env, origin, person, body) {
   return json({ error: "bad_op" }, 400, origin);
 }
 
-/** POST /artifact/put?conversationId&uploadId&name&i&n  body = {"message":..,"content":"<base64>"} (streamed through). */
+/**
+ * POST /artifact/put?conversationId&uploadId&name&i&n  body = the part as raw base64 (text/plain), streamed through.
+ * W3 (agent review 2026-12-13): the Worker wraps it as {"content":"<body>", <its own keys>}. GitHub keeps the LAST of
+ * duplicate keys (checked live, mcp-tool-sandbox run 49145030048), so whatever a code holder smuggles into the body
+ * ("sha", "branch", "committer", "author", "message") is overridden: message/branch/identity are the Worker's, and
+ * "sha": null makes GitHub refuse to replace an existing file (422 "nil is not a string") - create-only, as before.
+ * No parsing or scanning of the body: up to 100 MB on 10 ms of CPU stays a native pipe.
+ */
+export const PUT_IDENTITY = { name: "agent-webchat", email: "agent-webchat@users.noreply.github.com" };
+export function putEnvelope(message, branch) {
+  const tail = JSON.stringify({ message, branch, sha: null, committer: PUT_IDENTITY, author: PUT_IDENTITY });
+  return { head: '{"content":"', tail: '",' + tail.slice(1) };
+}
+async function pipeWrapped(src, writable, head, tail) {
+  try {
+    const w = writable.getWriter();
+    await w.write(head);
+    w.releaseLock();
+    await src.pipeTo(writable, { preventClose: true });
+    const w2 = writable.getWriter();
+    await w2.write(tail);
+    await w2.close();
+  } catch (e) {
+    try { await writable.abort(e); } catch (e2) {}
+  }
+}
+
 export async function handleArtifactPut(request, env, origin, person, url) {
   if (!artifactsEnabled(env)) return json({ error: "artifacts_disabled" }, 400, origin);
   const q = url.searchParams;
@@ -197,7 +223,10 @@ export async function handleArtifactPut(request, env, origin, person, url) {
   if (!CONV_RE.test(id)) return json({ error: "bad_conversation_id" }, 400, origin);
   if (!uploadIdOk(env, uploadId)) return json({ error: "bad_upload_id" }, 400, origin);
   if (!(n >= 1 && n <= MAX_PARTS && i >= 1 && i <= n)) return json({ error: "bad_part" }, 400, origin);
-  if (!/application\/json/i.test(request.headers.get("Content-Type") || "")) return json({ error: "bad_content_type" }, 415, origin);
+  const ctype = request.headers.get("Content-Type") || "";
+  // W3: the old JSON body (a page from before the fix) is refused, not passed through
+  if (/application\/json/i.test(ctype)) return json({ error: "old_page", message: "Reload the page, then upload again." }, 415, origin);
+  if (!/^text\/plain/i.test(ctype)) return json({ error: "bad_content_type" }, 415, origin);
   const len = parseInt(request.headers.get("Content-Length") || "", 10);
   if (!(len > 0)) return json({ error: "length_required" }, 411, origin);
   if (len > MAX_BODY) return json({ error: "too_large", max: MAX_BODY }, 413, origin);
@@ -205,19 +234,22 @@ export async function handleArtifactPut(request, env, origin, person, url) {
 
   const repo = resolvePoolRepo(env, q.get("repo") || ""); // TODO #70: only repos of the pool
   if (!repo) return json({ error: "bad_repo" }, 400, origin);
-  const path = artifactFolder(person, id, uploadId, agentNum(env)) + "/" + partName(safeFileName(q.get("name")), i, n);
-  let body = request.body;
-  if (typeof FixedLengthStream === "function") {
-    // keeps Content-Length on the way out; piping is native, so no Worker CPU per byte
-    const { readable, writable } = new FixedLengthStream(len);
-    request.body.pipeTo(writable).catch(() => {});
-    body = readable;
-  }
+  const fname = safeFileName(q.get("name"));
+  const path = artifactFolder(person, id, uploadId, agentNum(env)) + "/" + partName(fname, i, n);
+  const branch = await repoBranch(env, repo, artifactToken(env));
+  const env2 = putEnvelope("webchat upload (" + person.slug + "): " + fname + (n > 1 ? " part " + i + "/" + n : ""), branch);
+  const enc = new TextEncoder();
+  const head = enc.encode(env2.head), tail = enc.encode(env2.tail);
+  const total = head.length + len + tail.length;
+  // FixedLengthStream keeps Content-Length on the way out; piping is native, so no Worker CPU per byte
+  const ts = typeof FixedLengthStream === "function" ? new FixedLengthStream(total) : new TransformStream();
+  pipeWrapped(request.body, ts.writable, head, tail);
+  const body = ts.readable;
   let r;
   try {
     r = await fetch(contentsUrl(env, path, repo), {
       method: "PUT",
-      headers: { ...ghHeaders(env, null, artifactToken(env)), "Content-Length": String(len) },
+      headers: { ...ghHeaders(env, null, artifactToken(env)), "Content-Length": String(total) },
       body,
       duplex: "half",
     });
@@ -229,7 +261,7 @@ export async function handleArtifactPut(request, env, origin, person, url) {
   try {
     msg = String(((await r.json()) || {}).message || "");
   } catch (e) {}
-  // create-only: no sha is ever sent, so an existing path comes back as 422 "sha wasn't supplied"
+  // create-only: "sha": null, so an existing path comes back as 422 about properties/sha
   if (r.status === 422 && /sha/i.test(msg)) return json({ ok: true, exists: true, path, repo }, 200, origin);
   if (r.status === 409 || r.status >= 500) return json({ error: "github_write_" + r.status, retry: true }, 503, origin);
   return json({ error: "github_write_" + r.status, detail: msg.slice(0, 200) }, 502, origin);

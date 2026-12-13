@@ -18,10 +18,15 @@ const env = {
 };
 const CONTENTS = "https://api.github.com/repos/silicon-valley-mafia/artifacts-10/contents/";
 
-let puts;
-function mockFetch(status = () => 201, message = "") {
+let puts, repoReads;
+function mockFetch(status = () => 201, message = "", branch = "main") {
   puts = [];
+  repoReads = 0;
   globalThis.fetch = async (url, init = {}) => {
+    if (url === "https://api.github.com/repos/silicon-valley-mafia/artifacts-10") { // W3: size + default branch read
+      repoReads++;
+      return Response.json({ size: 1, default_branch: branch });
+    }
     assert.ok(url.startsWith(CONTENTS), "only the artifact repo is written: " + url);
     assert.equal(init.method, "PUT");
     let body = init.body;
@@ -40,10 +45,11 @@ async function begin(extra = {}, code = "open-sesame") {
   const r = await worker.fetch(post("/artifact", { op: "begin", conversationId: "Conv-1", name: "big video.mp4", size: 10, ...extra }, { "X-Access-Code": code }), env);
   return { status: r.status, j: await r.json() };
 }
+// W3: the page sends the raw base64 as text/plain; an object here means {content} (empty -> a 3-byte "AAAA")
 function putReq(q, body, headers = {}) {
   const qs = new URLSearchParams(q).toString();
-  const b = typeof body === "string" ? body : JSON.stringify(body);
-  return post("/artifact/put?" + qs, b, { "Content-Length": String(new TextEncoder().encode(b).length), ...headers });
+  const b = typeof body === "string" ? body : (body && body.content) || "AAAA";
+  return post("/artifact/put?" + qs, b, { "Content-Type": "text/plain", "Content-Length": String(new TextEncoder().encode(b).length), ...headers });
 }
 
 beforeEach(() => {
@@ -99,19 +105,65 @@ test("begin: too large / disabled / bad input", async () => {
   assert.deepEqual(await r.json(), { enabled: false, reason: "artifacts_disabled" });
 });
 
-test("put: body is streamed through untouched to the worker-chosen path", async () => {
+test("put: base64 is streamed through, wrapped in the Worker's own keys, to the worker-chosen path", async () => {
   const { j } = await begin({ size: 3 });
-  const body = { message: "webchat upload", content: "YWJj" };
-  const r = await worker.fetch(putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "big video.mp4", i: 1, n: 1 }, body), env);
+  const r = await worker.fetch(putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "big video.mp4", i: 1, n: 1 }, "YWJj"), env);
   assert.equal(r.status, 200);
   const out = await r.json();
   assert.equal(out.ok, true);
   assert.equal(out.path, j.folder + "/big video.mp4");
   assert.equal(puts.length, 1);
   assert.equal(puts[0].path, j.folder + "/big video.mp4");
-  assert.equal(puts[0].body, JSON.stringify(body));
+  const expected = '{"content":"YWJj","message":"webchat upload (deepesh): big video.mp4","branch":"main","sha":null,' +
+    '"committer":{"name":"agent-webchat","email":"agent-webchat@users.noreply.github.com"},' +
+    '"author":{"name":"agent-webchat","email":"agent-webchat@users.noreply.github.com"}}';
+  assert.equal(puts[0].body, expected);
   assert.equal(puts[0].init.headers.Authorization, "Bearer gh-token");
-  assert.equal(puts[0].init.headers["Content-Length"], String(JSON.stringify(body).length));
+  assert.equal(puts[0].init.headers["Content-Length"], String(expected.length));
+});
+
+test("W3: keys smuggled into the body are overridden (GitHub keeps the last duplicate key)", async () => {
+  const { j } = await begin({ size: 3 });
+  const evil = 'YWJj","sha":"0123456789abcdef0123456789abcdef01234567","branch":"evil","message":"forged",' +
+    '"author":{"name":"Mallory","email":"m@x"},"committer":{"name":"Mallory","email":"m@x"},"content":"YWJj';
+  const r = await worker.fetch(putReq({ conversationId: "Conv-1", uploadId: j.uploadId, name: "MANIFEST.md", i: 1, n: 1 }, evil), env);
+  assert.equal(r.status, 200);
+  const sent = JSON.parse(puts[0].body); // JSON.parse keeps the last duplicate, like GitHub (checked live)
+  assert.equal(sent.sha, null, "no sha: an existing part / MANIFEST.md can't be replaced");
+  assert.equal(sent.branch, "main");
+  assert.equal(sent.message, "webchat upload (deepesh): MANIFEST.md");
+  assert.deepEqual(sent.author, { name: "agent-webchat", email: "agent-webchat@users.noreply.github.com" });
+  assert.deepEqual(sent.committer, sent.author);
+  assert.ok(puts[0].body.endsWith(',"sha":null,"committer":{"name":"agent-webchat","email":"agent-webchat@users.noreply.github.com"},"author":{"name":"agent-webchat","email":"agent-webchat@users.noreply.github.com"}}'), "Worker keys come last");
+});
+
+test("W3: a page from before the fix (JSON body) is refused, nothing written", async () => {
+  const { j } = await begin({ size: 3 });
+  const q = { conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 1 };
+  const r = await worker.fetch(putReq(q, '{"content":"YWJj","sha":"x"}', { "Content-Type": "application/json" }), env);
+  assert.equal(r.status, 415);
+  assert.equal((await r.json()).error, "old_page");
+  assert.equal(puts.length, 0);
+});
+
+test("W3: branch = ARTIFACT_BRANCH, else the repo's default branch (read once per isolate)", async () => {
+  const { _resetPoolCache } = await import("../src/pool.js");
+  _resetPoolCache();
+  mockFetch(() => 201, "", "trunk");
+  const { j } = await begin({ size: 3 });
+  const q = { conversationId: "Conv-1", uploadId: j.uploadId, name: "a", i: 1, n: 2 };
+  await worker.fetch(putReq(q, "YWJj"), env);
+  await worker.fetch(putReq({ ...q, i: 2 }, "YWJj"), env);
+  assert.equal(JSON.parse(puts[0].body).branch, "trunk");
+  assert.equal(JSON.parse(puts[1].body).branch, "trunk");
+  assert.equal(JSON.parse(puts[1].body).message, "webchat upload (deepesh): a part 2/2");
+  assert.equal(repoReads, 1, "one repo read, then cached");
+  _resetPoolCache();
+  mockFetch();
+  await worker.fetch(putReq(q, "YWJj"), { ...env, ARTIFACT_BRANCH: "uploads" });
+  assert.equal(JSON.parse(puts[0].body).branch, "uploads");
+  assert.equal(repoReads, 0);
+  _resetPoolCache();
 });
 
 test("put: a name with ../ can't escape the folder; part names come from i/n", async () => {
@@ -148,7 +200,7 @@ test("put: validation (upload id, part range, type, length)", async () => {
   assert.equal((await worker.fetch(putReq({ ...ok, uploadId: "20200101-000000-abcd" }, {}), env)).status, 400);
   assert.equal((await worker.fetch(putReq({ ...ok, i: 2 }, {}), env)).status, 400);
   assert.equal((await worker.fetch(putReq({ ...ok, n: 1001, i: 1 }, {}), env)).status, 400);
-  assert.equal((await worker.fetch(putReq(ok, {}, { "Content-Type": "text/plain" }), env)).status, 415);
+  assert.equal((await worker.fetch(putReq(ok, {}, { "Content-Type": "application/octet-stream" }), env)).status, 415);
   assert.equal((await worker.fetch(putReq(ok, {}, { "Content-Length": String(MAX_BODY + 1) }), env)).status, 413);
   assert.equal((await worker.fetch(putReq(ok, {}, { "X-Access-Code": "nope" }), env)).status, 401);
   assert.equal(puts.length, 0);

@@ -56,6 +56,20 @@
     ls(KEY, JSON.stringify(m));
     return n;
   };
+  /** agent review W14a (2026-12-13): the last send in this conversation failed (Web Chat POST_ACTIVITY_REJECTED) -
+   * take back its count and give back a one-shot pin, so the retry is the same message. Once per send. */
+  var lastSend = null;
+  api.sent = function (conv, pinTaken) { lastSend = conv ? { conv: conv, pin: !!pinTaken } : null; };
+  api.undoLast = function (conv) {
+    var l = lastSend;
+    lastSend = null;
+    if (!l || !conv || l.conv !== conv) return false;
+    var m = api.counts();
+    if (m[conv] > 0) { m[conv]--; ls(KEY, JSON.stringify(m)); }
+    var P = root.AgentPin;
+    if (l.pin && P && typeof P.giveBack === "function") P.giveBack(conv);
+    return true;
+  };
   /** Pure: does the message after n sent ones get the person's header text? */
   api.due = function (n, every) { return n === 0 || (every > 0 && n % every === 0); };
   /** Pure: the header text for the message after n sent ones ("" = none). Identity (#62) only on the first. */
@@ -124,11 +138,11 @@
           var h = api.forToken(token);
           var parts = [];
           if (h && headerOn) parts.push(api.textFor(h, api.count(h.conv)));
-          var P = root.AgentPin;
-          if (pinOn && P && typeof P.take === "function") parts.push(P.take(h ? h.conv : ""));
+          var P = root.AgentPin, pinText = "";
+          if (pinOn && P && typeof P.take === "function") { pinText = P.take(h ? h.conv : ""); parts.push(pinText); }
           var t = parts.filter(Boolean).join("\n\n");
           if (t) activity = api.wrap(activity, t);
-          if (h) api.bump(h.conv);
+          if (h) { api.bump(h.conv); api.sent(h.conv, !!pinText); }
         }
         return post.call(dl, activity);
       };

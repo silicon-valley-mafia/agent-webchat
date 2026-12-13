@@ -45,6 +45,15 @@
       function () { return { status: 0, j: { error: "network" } }; });
   };
   root.AgentFeedback = api;
+  /** agent review W17 (2026-12-13): offer the chat on screen, not the chat opened last. */
+  api.follow = function (conv) {
+    if (!conv || conv === api.last.conversationId) return api.last;
+    var map = {};
+    try { map = JSON.parse(root.localStorage.getItem("agentConvAgent") || "{}") || {}; } catch (x) {}
+    api.last = { agent: map[conv] || "", conversationId: conv };
+    return api.last;
+  };
+  if (root.addEventListener) root.addEventListener("agentwebchat:chat", function (e) { api.follow(e && e.detail && e.detail.conversationId); });
 
   // remember the chat opened last (same idea as header.js / role.js)
   var origFetch = root.fetch;

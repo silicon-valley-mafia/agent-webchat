@@ -623,6 +623,9 @@
   }
   /** agent review W14 (2026-12-13): Web Chat could not send a message - stop counting it as waiting for a reply. */
   function sendRejected(s) {
+    // agent review W14a: give back the one-shot 📌 pin and the header count the failed send used up, so Retry has them
+    var H = typeof window !== "undefined" ? window.AgentHeader : null;
+    if (H && typeof H.undoLast === "function") { try { H.undoLast(s.conversationId); } catch (e) {} }
     if (!s.pendingSince) return;
     s.queued = Math.max(0, (s.queued || 1) - 1);
     if (!s.queued) { clearTimeout(s.replyTimer); s.replyTimer = null; s.pendingSince = 0; }
@@ -996,6 +999,8 @@
     rememberSession(s);
     markClosed(false);
     localStorage.setItem(K.code, code);
+    if (Q) Q.paint(s); // agent review W19: the new chat's queue (empty), not the chat just parked
+    chatShown(s);
     paintWho(s);
     setLogState("");
     paintWork();
@@ -1020,8 +1025,15 @@
     setLogState("");
     paintWork();
     if (Q) Q.paint(s);
+    chatShown(s);
     scheduleDecorate(s);
     if (s.dirty) scheduleLog(s, 300);
+  }
+  /** agent review W17 (2026-12-13): tell the modules that follow the open chat (agent title / colours, 📌 pin,
+   * 💭 reasoning box, feedback) which chat is on screen now. New chat, resume and a sidebar switch all end here. */
+  function chatShown(s) {
+    if (!s) return;
+    try { window.dispatchEvent(new CustomEvent("agentwebchat:chat", { detail: { conversationId: s.conversationId || "" } })); } catch (e) {}
   }
   function sessionButtons(show) {
     [el.newChat, el.closeChat, el.forget, el.history, el.download, el.clear, el.session].forEach(function (b) { if (b) b.hidden = !show; });
@@ -1112,10 +1124,14 @@
     a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
+  var PARTIAL_TEXT = "This conversation is longer than the Worker reads in one go - the newest messages may be missing from the file.";
   function downloadCurrent() {
     if (!current || !current.conversationId) return Promise.resolve();
     return api("/export", current.code, { conversationId: current.conversationId, thinking: true })
-      .then(function (j) { downloadText(j.markdown, j.filename || "conversation.md"); })
+      .then(function (j) {
+        downloadText(j.markdown, j.filename || "conversation.md");
+        if (j.partial) notice(PARTIAL_TEXT, { autoHideMs: 60000 }); // agent review W23
+      })
       .catch(function (e) { notice("Download failed: " + e.message); });
   }
 

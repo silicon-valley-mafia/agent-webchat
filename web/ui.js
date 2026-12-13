@@ -57,7 +57,7 @@
   function letterKey(s, max) {
     var t = String(s || "")
       .replace(/^ {0,3}(`{3,}|~{3,}).*$/gm, "")
-      .replace(/\]\([^)]*\)/g, "]")
+      .replace(/\]\([^)\]\n]*\)/g, "]") // agent review W13d: stops at "]" / line end -> linear (was 297 ms for 30 KB of "](")
       .replace(/&(lt|gt|amp|quot|nbsp|#\d+);/g, "")
       .toLowerCase();
     var out = "", lim = max || 400;

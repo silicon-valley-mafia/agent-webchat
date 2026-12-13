@@ -37,7 +37,8 @@
     if (j.saved) {
       var what = j.status === "created" ? "Saved" : j.status === "unchanged" ? "Already up to date" : "Saved (overwritten)";
       var n = typeof j.messages === "number" ? " - " + j.messages + " messages" : "";
-      return what + n + " -> " + (j.repo ? j.repo + "/" : "") + j.path;
+      return what + n + " -> " + (j.repo ? j.repo + "/" : "") + j.path +
+        (j.partial ? " (the conversation is longer than the Worker reads in one go - the newest messages may be missing)" : "");
     }
     return "Save failed: " + (MSG[j.error] || j.error || "HTTP " + status);
   };

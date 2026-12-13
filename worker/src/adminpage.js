@@ -37,7 +37,7 @@
  * else the config token), one commit each, re-applied on a parallel change.
  */
 import { identify, rateLimited, json, people as secretPeople, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
-import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS, envUploadDefaultMB } from "./config.js";
+import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS, envUploadDefaultMB, envAutoReconnect, reconnectDelays } from "./config.js";
 import { normRoot } from "./repofile.js";
 import { readPeopleFile, writePeopleFile, retryPause, peopleHistory } from "./peopleadmin.js";
 import { ghHeaders, envWrongCodePerMin, envIpv6Prefix } from "./index.js";
@@ -204,6 +204,25 @@ export function applyAdminChange(raw0, ch) {
       if (!Number.isInteger(n) || n < lo || n > hi) return { error: "bad_" + k };
       raw[k] = n;
     }
+    return { raw };
+  }
+  if (ch.op === "setReconnect") { // W15: auto-reconnect switch; scope global | person; on true | false | null (= default)
+    const on = ch.on === null || ch.on === undefined || ch.on === "" ? null : ch.on;
+    if (on !== null && typeof on !== "boolean") return { error: "bad_on" };
+    if (ch.scope === "global") {
+      if (on === null) delete raw.autoReconnect; else raw.autoReconnect = on;
+      return { raw };
+    }
+    if (ch.scope !== "person") return { error: "bad_scope" };
+    const slug = String(ch.id || "").toLowerCase();
+    if (!SLUG_RE.test(slug)) return { error: "bad_id" };
+    if (on === null) {
+      if (isObj(raw.people) && isObj(raw.people[slug])) delete raw.people[slug].autoReconnect;
+      return { raw };
+    }
+    if (!isObj(raw.people)) raw.people = {};
+    if (!isObj(raw.people[slug])) raw.people[slug] = {};
+    raw.people[slug].autoReconnect = on;
     return { raw };
   }
   if (ch.op === "setAdminPage") {
@@ -403,7 +422,8 @@ export function adminView(raw, env, registry) {
     people.push({ slug, name: e.name || slug, hours: e.idleExpireHours, adminPage: rawE.adminPage === true, inFile: !!e.codeHash, owner: slug === ownerSlug,
       files: Array.isArray(e.files) ? e.files : null, header: "header" in e ? e.header : "default",
       // TODO-6 #202: for the Status tab's "Needs attention" card (code end day; null agents = not limited in the file)
-      expires: e.expires || null, agents: Array.isArray(e.agents) ? e.agents.length : null });
+      expires: e.expires || null, agents: Array.isArray(e.agents) ? e.agents.length : null,
+      ...(typeof e.autoReconnect === "boolean" ? { reconnect: e.autoReconnect } : {}) }); // W15
   }
   for (const p of secretPeople(env)) {
     if (seen.has(p.slug)) continue;
@@ -421,7 +441,8 @@ export function adminView(raw, env, registry) {
     envLogs: typeof env.LOG_REPO === "string" ? env.LOG_REPO : "", envArtifacts: typeof env.ARTIFACT_REPO === "string" ? env.ARTIFACT_REPO : "",
     uploadDefaultMB: Number.isInteger(r.uploadDefaultMB) ? r.uploadDefaultMB : null, envUploadDefaultMB: envUploadDefaultMB(env), // W5
     wrongCodePerMin: Number.isInteger(r.wrongCodePerMin) ? r.wrongCodePerMin : null, envWrongCodePerMin: envWrongCodePerMin(env), // W6
-    ipv6Prefix: Number.isInteger(r.ipv6Prefix) ? r.ipv6Prefix : null, envIpv6Prefix: envIpv6Prefix(env) };
+    ipv6Prefix: Number.isInteger(r.ipv6Prefix) ? r.ipv6Prefix : null, envIpv6Prefix: envIpv6Prefix(env),
+    autoReconnect: typeof r.autoReconnect === "boolean" ? r.autoReconnect : null, envAutoReconnect: envAutoReconnect(env), reconnectDelays: reconnectDelays(env) }; // W15
   return { idle: { global: cfg.idleExpireHours, envDefault: envDefault === undefined ? 24 : envDefault, agents, people }, who: adminWho(env), shared };
 }
 
@@ -530,6 +551,15 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
       return json(r, r.error ? r.status || 400 : 200, origin);
     }
     const r = await changeConfig(env, { op: "setOldLogs", oldLogs: body.oldLogs }, "admin: old logs repos (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  if (body.op === "setReconnect") { // W15: global = owner only; a delegated admin may switch other people, not the owner
+    if (body.scope === "global" && role !== "owner") return json({ error: "owner_only" }, 403, origin);
+    if (role !== "owner" && body.scope === "person" && String(body.id || "").toLowerCase() === ownerSlugOf(env))
+      return json({ error: "owner_only" }, 403, origin);
+    const on = body.on === undefined ? null : body.on;
+    const r = await changeConfig(env, { op: "setReconnect", scope: body.scope, id: body.id, on },
+      "admin: auto-reconnect " + (body.scope === "global" ? "global" : "person " + String(body.id || "").slice(0, 30)) + " = " + (on === null ? "default" : on ? "on" : "off") + " (admin page, by " + by + ")");
     return json(r, r.error ? r.status || 400 : 200, origin);
   }
   if (body.op === "setCodeGuard") { // W6: owner only; applies within the config cache time (about a minute)

@@ -115,3 +115,4 @@ import "./rev1f.test.js"; // W11: access code not in cur(); admin asks once per 
 import "./rev1g.test.js"; // W5: signed upload ticket + per-person default cap (100 MB, never LFS)
 import "./rev1h.test.js"; // W5b: upload cap changeable on the admin page (owner, one-click off)
 import "./rev1i.test.js"; // W6: wrong-code guard on every route, IPv6 per prefix, both configurable
+import "./rev1j.test.js"; // W15: auto-reconnect through /resume + kill switch (global / per person)

@@ -186,6 +186,7 @@ export function normalizeConfig(raw) {
     if (Number.isInteger(v.ratePerMin) && v.ratePerMin >= 1 && v.ratePerMin <= 1000) e.ratePerMin = v.ratePerMin;
     const ih = normHours(v.idleExpireHours); // TODO-6 #195: this person's idle limit (hours, 0 = never) - wins over all
     if (ih !== undefined) e.idleExpireHours = ih;
+    if (typeof v.autoReconnect === "boolean") e.autoReconnect = v.autoReconnect; // W15: this person's switch (wins)
     if (v.adminPage === true) e.adminPage = true; // TODO-6 #198: may open the admin page (only with ADMIN_PAGE_WHO = admins)
     out.people[slug] = e;
   }
@@ -205,7 +206,34 @@ export function normalizeConfig(raw) {
   if (Number.isInteger(wc) && wc >= 0 && wc <= 1000) out.wrongCodePerMin = wc;
   const v6 = raw && raw.ipv6Prefix;
   if (Number.isInteger(v6) && v6 >= 16 && v6 <= 128) out.ipv6Prefix = v6;
+  // W15 (owner yes 2026-12-14): auto-reconnect of a dropped chat; global switch (admin page), per person above.
+  if (raw && typeof raw.autoReconnect === "boolean") out.autoReconnect = raw.autoReconnect;
   return out;
+}
+
+/**
+ * W15: may the page reconnect a dropped chat on its own (through /resume, which re-checks code, end date, idle limit
+ * and ownership every time)? people.json autoReconnect:false = OFF for everyone (kill switch, wins over all); else person
+ * autoReconnect > people.json autoReconnect > Worker var AUTO_RECONNECT ("off") > on.
+ * Delays (seconds between tries) from RECONNECT_DELAYS_SEC, default "2,5,15" (1-6 tries, 1-300 s each).
+ */
+export const DEFAULT_RECONNECT_DELAYS = [2, 5, 15];
+export function reconnectDelays(env) {
+  const v = String((env && env.RECONNECT_DELAYS_SEC) ?? "").trim();
+  if (!v) return DEFAULT_RECONNECT_DELAYS.slice();
+  const d = v.split(",").map((x) => Number(x.trim()));
+  return d.length >= 1 && d.length <= 6 && d.every((n) => Number.isInteger(n) && n >= 1 && n <= 300) ? d : DEFAULT_RECONNECT_DELAYS.slice();
+}
+export function envAutoReconnect(env) {
+  return !/^(off|0|false|no)$/i.test(String((env && env.AUTO_RECONNECT) ?? "").trim());
+}
+export function reconnectFor(env, cfgData, slug) {
+  const pe = cfgData && cfgData.people && slug ? cfgData.people[String(slug).toLowerCase()] : null;
+  let on = envAutoReconnect(env);
+  if (cfgData && typeof cfgData.autoReconnect === "boolean") on = cfgData.autoReconnect;
+  if (pe && typeof pe.autoReconnect === "boolean") on = pe.autoReconnect;
+  if (cfgData && cfgData.autoReconnect === false) on = false; // review: "Off for everyone" must not be overridable
+  return { on, delays: reconnectDelays(env) };
 }
 
 /** W6: the people.json data last loaded (or null) - read without a GitHub call (rate-limit paths must stay cheap). */

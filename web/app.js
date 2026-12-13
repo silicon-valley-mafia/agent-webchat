@@ -8,7 +8,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = {
     gate: $("gate"), code: $("code"), status: $("status"), chatWrap: $("chatwrap"), who: $("who"),
-    newChat: $("newchat"), forget: $("forget"), logState: $("logstate"), history: $("historybtn"),
+    newChat: $("newchat"), closeChat: $("closechat"), forget: $("forget"), logState: $("logstate"), history: $("historybtn"),
     download: $("download"), theme: $("theme"), notify: $("notify"), panel: $("history"),
     panelBody: $("historybody"), panelTitle: $("historytitle"), panelClose: $("historyclose"), notice: $("notice"),
     noticeText: $("noticetext"), noticeClose: $("noticeclose"),
@@ -960,6 +960,7 @@
 
     current = s;
     rememberSession(s);
+    markClosed(false);
     localStorage.setItem(K.code, code);
     paintWho(s);
     setLogState("");
@@ -978,6 +979,7 @@
     el.chatWrap.innerHTML = "";
     el.chatWrap.appendChild(s.mount);
     current = s;
+    markClosed(false);
     try { renderChat(s); } catch (e) {}
     rememberSession(s);
     setLogState("");
@@ -987,8 +989,47 @@
     if (s.dirty) scheduleLog(s, 300);
   }
   function sessionButtons(show) {
-    [el.newChat, el.forget, el.history, el.download, el.clear, el.session].forEach(function (b) { if (b) b.hidden = !show; });
+    [el.newChat, el.closeChat, el.forget, el.history, el.download, el.clear, el.session].forEach(function (b) { if (b) b.hidden = !show; });
     if (!show && el.expandAll) el.expandAll.hidden = true;
+  }
+  /* Owner 2026-12-13 08:40 IST: "I can't close my last chat" - Close chat ends the open chat even when it is the last
+   * one. Other chats open in this tab: the newest of them is shown. None: an empty "No open chat" screen (nothing
+   * connected, no Direct Line call) that also stays after a reload until you open or start a chat. The closed chat
+   * stays in History and under ☰ Recent (click = continue). Off switch: closeChat: false in config.js. */
+  var CLOSED_KEY = "agentChatClosed";
+  function markClosed(on) { try { if (on) localStorage.setItem(CLOSED_KEY, "1"); else localStorage.removeItem(CLOSED_KEY); } catch (e) {} }
+  function wasClosed() { try { return cfg.closeChat !== false && localStorage.getItem(CLOSED_KEY) === "1"; } catch (e) { return false; } }
+  function showNoChat() {
+    el.gate.hidden = true;
+    el.chatWrap.innerHTML = "";
+    var box = document.createElement("div");
+    box.id = "nochat";
+    box.className = "nochat";
+    var p = document.createElement("p");
+    p.textContent = "No open chat. Your chats are in \u2630 Chats and History.";
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "primary"; b.textContent = "+ New chat";
+    b.addEventListener("click", function () { el.newChat.click(); });
+    box.appendChild(p); box.appendChild(b);
+    el.chatWrap.appendChild(box);
+    el.chatWrap.hidden = false;
+    sessionButtons(true);
+    [el.closeChat, el.download, el.clear, el.session, el.expandAll].forEach(function (x) { if (x) x.hidden = true; });
+    el.status.textContent = "";
+    paintWork();
+    setLogState("");
+  }
+  function closeCurrent() {
+    var s = current, R = window.AgentRail;
+    if (!s) return;
+    if (R && R.closeCurrent && R.closeCurrent(s)) return; // another open chat is shown instead; the rail closed this one
+    current = null;
+    stopSession(s, true);
+    if (s.mount && s.mount.parentNode) s.mount.parentNode.removeChild(s.mount);
+    markClosed(true);
+    takeStaged();
+    showNoChat();
+    if (R && R.paint) R.paint();
   }
 
   function guarded(fn) {
@@ -1152,6 +1193,10 @@
     if (!code) { showGate(); return; }
     newConversation(code).catch(handleAuthError);
   });
+  if (el.closeChat) {
+    if (cfg.closeChat === false) el.closeChat.remove(), el.closeChat = null;
+    else el.closeChat.addEventListener("click", closeCurrent);
+  }
   el.forget.addEventListener("click", function () {
     var s = current;
     current = null;
@@ -1282,7 +1327,10 @@
 
   // Opening the page: remembered code -> continue the last conversation (or start a new one).
   var code0 = savedCode();
-  if (code0 && configured) {
+  if (code0 && configured && wasClosed()) {
+    el.code.value = code0;
+    showNoChat(); // the last chat was closed on purpose: don't open or start one (owner 2026-12-13)
+  } else if (code0 && configured) {
     el.code.value = code0;
     var last = lastSession();
     var fresh = last && last.conversationId && Date.now() - (last.at || 0) < RESUME_MAX_AGE_MS;
@@ -1309,6 +1357,6 @@
     rememberSession: rememberSession, lastSession: lastSession, recentSessions: recentSessions, recentBlock: recentBlock,
     queue: Q, markReplied: markReplied,
     decorate: function () { decorate(current); }, activityMiddleware: activityMiddleware, clearChat: clearChat,
-    cur: function () { return current; }, swap: swap, stop: stopSession, resume: resumeConversation
+    cur: function () { return current; }, swap: swap, stop: stopSession, resume: resumeConversation, close: closeCurrent
   };
 })();

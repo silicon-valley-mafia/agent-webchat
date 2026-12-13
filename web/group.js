@@ -181,7 +181,9 @@
     if (!a || a.type !== "message") return;
     var fromMe = a.from && (a.from.id === m.userId || a.from.role === "user");
     if (fromMe) return;
-    var g = st.group, pi = g ? g.prompts.length - 1 : -1;
+    // bug hunt 19 (2026-12-13): the prompt THIS agent was last sent, not the group's newest one - after an
+    // "Only X" follow-up, a slower agent's answer to the earlier prompt was filed under the follow-up.
+    var pi = typeof m.prompt === "number" ? m.prompt : -1;
     if (m.seen && m.seen[a.id]) return;
     (m.seen = m.seen || {})[a.id || uuid()] = 1;
     var ms = m.sentAt ? Date.now() - m.sentAt : null;
@@ -227,13 +229,15 @@
     var to = targets(g.members, st.to).filter(function (m) { return m.dl; });
     if (!to.length) { say("No connected agent to send to."); return; }
     g.prompts.push({ at: Date.now(), text: text, to: st.to });
+    var pi = g.prompts.length - 1;
     to.forEach(function (m) {
-      m.working = true; m.sentAt = Date.now(); m.firstMs = null;
+      m.working = true; m.sentAt = Date.now(); m.firstMs = null; m.prompt = pi;
       clearTimeout(m.timer);
       m.timer = setTimeout(function () { done(m); }, GRACE_MS + QUIET_MS);
       setState(m, "working…");
       m.dl.postActivity({ type: "message", text: text, locale: cfg.locale || "en-US", from: { id: m.userId, name: m.name, role: "user" } })
-        .subscribe({ error: function () { setState(m, "✕ send failed"); m.working = false; } });
+        // bug hunt 19: also stop the timer, else it later showed "✓ replied" and logged a message that was never sent
+        .subscribe({ error: function () { clearTimeout(m.timer); m.working = false; setState(m, "✕ send failed"); } });
     });
     box.value = "";
     say("");

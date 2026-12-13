@@ -33,6 +33,15 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const AGENT_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 // no 0/o, 1/l/i: easy to read out or type from a phone
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+// Bug hunt 2026-12-13: people.json's "people" is a plain object, so people["constructor"] was Object's constructor -
+// a person named "Constructor" was refused as "exists" and removing "constructor" wrote a no-change commit.
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+/** Pure: a real calendar day? "2026-02-31" parses (JS rolls it to 3 Mar) but isn't one. */
+export function realDay(d) {
+  if (!DAY_RE.test(d)) return false;
+  const t = Date.parse(d + "T00:00:00Z");
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === d;
+}
 
 /** Pure: a new access code "xxxx-xxxx-xxxx-xxxx" from 16 random bytes (rand(n) -> Uint8Array). */
 export function makeCode(rand) {
@@ -82,7 +91,7 @@ export function cleanPerson(p, agentIds) {
   f.role = role;
   if (p.expires) {
     const e = String(p.expires).trim();
-    if (!DAY_RE.test(e) || !Number.isFinite(Date.parse(e + "T00:00:00Z"))) return { error: "bad_expires" };
+    if (!realDay(e)) return { error: "bad_expires" };
     f.expires = e;
   }
   if (p.ratePerMin !== undefined && p.ratePerMin !== null && p.ratePerMin !== "") {
@@ -112,7 +121,7 @@ export function applyChange(raw0, change, ctx) {
   const taken = (ctx && ctx.taken) || new Set();
   if (change.op === "remove") {
     const s = String(change.slug || "").toLowerCase();
-    if (!raw.people[s]) return { error: "not_found" };
+    if (!own(raw.people, s)) return { error: "not_found" };
     delete raw.people[s];
     return { raw, slug: s };
   }
@@ -120,9 +129,9 @@ export function applyChange(raw0, change, ctx) {
   const c = cleanPerson(change.person, ctx && ctx.agentIds);
   if (c.error) return c;
   const was = change.slug ? String(change.slug).toLowerCase() : "";
-  if (was && !raw.people[was]) return { error: "not_found" };
+  if (was && !own(raw.people, was)) return { error: "not_found" };
   if (taken.has(c.slug)) return { error: "name_in_secret" };
-  if (c.slug !== was && raw.people[c.slug]) return { error: "exists" };
+  if (c.slug !== was && own(raw.people, c.slug)) return { error: "exists" };
   const old = was ? raw.people[was] : {};
   if (!was && !change.codeHash) return { error: "code_required" };
   const entry = { ...old };

@@ -110,3 +110,4 @@ test("#38 off, empty, too long, switch", async () => {
   assert.equal(noHeader.posted[0].text, "[session header]\n📌 pinned:\nP\n[end of header]\n\na", "sessionHeader: false drops #51 text, pin still works");
 });
 import "./rev1d.test.js"; // agent review batch D: low list
+import "./rev1e.test.js"; // W25: stale Worker secrets removed

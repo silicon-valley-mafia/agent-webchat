@@ -211,15 +211,18 @@
   };
   root.AgentAdmin = api;
   /** The code this page signed in with (web/people.js uses it too, so one sign-in opens every tab). */
-  api.code = function () { return st.code; };
+  api.code = function () { return code(); };
   if (!doc || !doc.getElementById || !doc.getElementById("idlerows")) return;
 
   var $ = function (id) { return doc.getElementById(id); };
   function say(text, kind) { var m = $("amsg"); m.textContent = text; m.className = kind || ""; m.hidden = !text; }
+  // W11 (owner choice b, 2026-12-14): the admin page asks for the code once per browser session. It never takes the
+  // chat page's remembered code (localStorage); a code typed here lives in sessionStorage (gone when the browser closes).
   function code() {
     if (st.code) return st.code;
-    try { return root.localStorage.getItem("agentAccessCode") || ""; } catch (e) { return ""; }
+    try { return root.sessionStorage.getItem("agentAdminCode") || ""; } catch (e) { return ""; }
   }
+  function keepCode(c) { try { if (c) root.sessionStorage.setItem("agentAdminCode", c); else root.sessionStorage.removeItem("agentAdminCode"); } catch (e) {} }
   function call(body) {
     if (!base) return Promise.resolve({ error: "Not configured: set tokenEndpoint in web/config.js." });
     return root.fetch(base + "/admin", { method: "POST", headers: { "X-Access-Code": code(), "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -734,6 +737,7 @@
       var j = x[0];
       st.health = x[1];
       if (j.error === "bad_access_code") {
+        st.code = ""; keepCode(""); // W11: a wrong or removed code is forgotten for this session too
         $("body").hidden = true;
         say(api.why(j), "bad");
         $("asignin").hidden = false;
@@ -741,6 +745,7 @@
       }
       $("asignin").hidden = true;
       $("body").hidden = false;
+      keepCode(code()); // W11: accepted -> no new question until the browser is closed
       if (j.error) {
         // Admin window off / not an admin: Status (health) and People still work; the other tabs say why they are empty.
         st.data = null; st.until = null; st.adminErr = j.error;

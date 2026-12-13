@@ -73,7 +73,7 @@
     if (st.code) return st.code;
     var A = root.AgentAdmin && root.AgentAdmin.code && root.AgentAdmin.code(); // #199: signed in on the admin page
     if (A) return A;
-    try { return root.localStorage.getItem("agentAccessCode") || ""; } catch (e) { return ""; }
+    try { return root.sessionStorage.getItem("agentAdminCode") || ""; } catch (e) { return ""; } // W11: never the chat's saved code
   }
   function call(body) {
     if (!base) return Promise.resolve({ error: "Not configured: set tokenEndpoint in web/config.js." });

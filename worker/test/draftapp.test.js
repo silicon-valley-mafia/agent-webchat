@@ -21,6 +21,7 @@ function storage(throwing) {
 function sandbox({ throwing = false, resume } = {}) {
   const log = { notices: [], resumed: [], closed: 0 };
   const ctx = {
+    codeOf: (s) => (s && s.code) || "", // W11: app.js reads the code through codeOf()
     K: { draft: "agentDraft:", code: "agentAccessCode" },
     sessionStorage: storage(throwing), localStorage: storage(false),
     el: { chatWrap: {}, gate: {}, status: {}, panelBody: { html: [], insertAdjacentHTML(p, h) { this.html.push(h); } } },

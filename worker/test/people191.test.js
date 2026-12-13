@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { makeCode, cleanPerson, applyChange, listView, handlePeople, codeHashOf, peopleAdminMode } from "../src/peopleadmin.js";
+import { makeCode, cleanPerson, applyChange, realDay, listView, handlePeople, codeHashOf, peopleAdminMode } from "../src/peopleadmin.js";
 import { configEnv } from "../src/main.js";
 import { identify } from "../src/index.js";
 import { normalizeConfig } from "../src/config.js";
@@ -206,4 +206,19 @@ test("#191 page helpers: same slug rule as the Worker, typed agent list, invite 
   assert.match(P.invite("Ravi", "abcd-efgh-jkmn-pqrs", "https://x/"), /Access code: abcd-efgh-jkmn-pqrs/);
   assert.match(P.why({ error: "config_not_writable" }), /Contents: read and write/);
   assert.equal(P.why({ error: "unknown_agent", agent: "zz" }), "Unknown agent: zz");
+});
+
+test("bug hunt 2026-12-13: names that are Object properties; expiry must be a real day", () => {
+  const ctx = { agentIds: ["a"] };
+  const add = applyChange({ people: {} }, { op: "save", person: { name: "Constructor", agents: ["a"] }, codeHash: "h" }, ctx);
+  assert.equal(add.error, undefined);
+  assert.equal(add.raw.people.constructor.name, "Constructor");
+  assert.equal(applyChange({ people: {} }, { op: "remove", slug: "constructor" }, ctx).error, "not_found");
+  assert.equal(applyChange({ people: {} }, { op: "save", slug: "constructor", person: { name: "X", agents: ["a"] } }, ctx).error, "not_found");
+  assert.equal(realDay("2026-02-28"), true);
+  assert.equal(realDay("2028-02-29"), true);
+  assert.equal(realDay("2026-02-31"), false);
+  assert.equal(realDay("2026-13-01"), false);
+  assert.equal(cleanPerson({ name: "A", agents: ["a"], expires: "2026-02-31" }, ["a"]).error, "bad_expires");
+  assert.equal(cleanPerson({ name: "A", agents: ["a"], expires: "2026-02-28" }, ["a"]).fields.expires, "2026-02-28");
 });

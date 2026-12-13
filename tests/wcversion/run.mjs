@@ -37,6 +37,8 @@ async function one(browser, v) {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => res.errors.push("pageerror: " + String((e && e.message) || e).slice(0, 300)));
   page.on("console", (m) => { if (m.type() === "error") res.errors.push("console: " + m.text().slice(0, 300)); });
+  // which URL failed (console only says "status of 503"); query strings dropped so nothing secret is printed
+  page.on("response", (r) => { if (r.status() >= 400) res.steps.push(`HTTP ${r.status()} ${r.request().method()} ${r.url().split("?")[0].slice(0, 120)}`); });
   if (v !== "4.18.0") {
     const body = await bundle(v);
     await page.route(PINNED, (route) => route.fulfill({ status: 200, contentType: "application/javascript", headers: { "access-control-allow-origin": "*" }, body }));
@@ -60,6 +62,7 @@ async function one(browser, v) {
     await sleep(3000);
     const bots0 = await page.evaluate(countIn, "bot");
     const users0 = await page.evaluate(countIn, "user");
+    const domBots0 = await page.evaluate(() => document.querySelectorAll("#chatwrap .webchat__bubble:not(.webchat__bubble--from-user)").length);
     await box.click();
     await box.fill("Automated Web Chat version test (" + v + "). Please reply with one short sentence.");
     await box.press("Enter");
@@ -72,11 +75,9 @@ async function one(browser, v) {
     const h = await page.waitForFunction(lastBotAfter, bots0, { timeout: 180000, polling: 1000 });
     const reply = await h.jsonValue();
     step("agent replied");
-    const probe = String(reply).replace(/[*_`#>\[\]()!|~\\]/g, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");
-    if (probe && reply !== "[attachment]") {
-      await page.waitForFunction((t) => (document.getElementById("chatwrap").innerText || "").replace(/\s+/g, " ").includes(t), probe, { timeout: 20000 });
-      step("reply visible on screen");
-    }
+    // on screen = one more rendered agent bubble than before sending (text matching was fragile: markdown, links)
+    await page.waitForFunction((n) => document.querySelectorAll("#chatwrap .webchat__bubble:not(.webchat__bubble--from-user)").length > n, domBots0, { timeout: 30000 });
+    step("reply visible on screen");
     const n = await page.evaluate(() => document.querySelectorAll("#chatwrap .webchat__bubble").length);
     step(`bubbles with 4.18 class names: ${n} (wccompat)`);
     if (!n) res.errors.push("no .webchat__bubble elements - wccompat class mapping missing");

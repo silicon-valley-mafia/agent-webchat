@@ -51,3 +51,6 @@ test("markdown: prompts with each agent's replies under them", () => {
   assert.ok(md.indexOf("hi from gh") < md.indexOf("hi from coach"), "agents in column order");
   assert.ok(md.lastIndexOf("GITHUB") < md.indexOf("## 2."), "github has no reply to prompt 2, so no heading");
 });
+
+// bug hunt 19: page glue tests (vm), run with this file in CI
+import "./group19.test.js";

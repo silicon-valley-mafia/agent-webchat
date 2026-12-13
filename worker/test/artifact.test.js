@@ -173,7 +173,7 @@ test("manifest: create-only MANIFEST.md with parts, hashes and a join recipe", a
   assert.match(text, /\| SHA-256 \| `a{64}` \|/);
   assert.match(text, /`big video.mp4.part01of02` \| 73400320 \| `a{64}` \| yes/);
   assert.match(text, /`big video.mp4.part02of02` \| 10 \|  \| \*\*NO\*\*/);
-  assert.match(text, /cat 'big video.mp4.part01of02' 'big video.mp4.part02of02' > 'big video.mp4'/);
+  assert.match(text, /cat -- 'big video.mp4.part01of02' 'big video.mp4.part02of02' > 'big video.mp4'/);
   assert.match(text, /copy \/b "big video.mp4.part01of02"\+"big video.mp4.part02of02" "big video.mp4"/);
 });
 
@@ -204,4 +204,23 @@ test("manifest: source agent → 'sent by the agent', anything else → 'Uploade
   await worker.fetch(post("/artifact", { op: "manifest", conversationId: "Conv-1", uploadId: b2.j.uploadId, name: "r.docx", size: 5, parts: [{ bytes: 5, ok: true }], source: "<b>agent</b>" }), env);
   const t2 = new TextDecoder().decode(Uint8Array.from(atob(JSON.parse(puts[puts.length - 1].body).content), (c) => c.charCodeAt(0)));
   assert.match(t2, /\| Uploaded by \| Deepesh \|/);
+});
+
+test("bug hunt 17: the Linux rebuild line works for a name starting with '-' (cat --), checked with a real shell", async () => {
+  const { manifestText: mt, safeFileName: sf, partName: pn } = await import("../src/artifacts.js");
+  const { execFileSync } = await import("node:child_process");
+  const fsm = await import("node:fs");
+  const os = await import("node:os");
+  const pth = await import("node:path");
+  const base = sf("-n report.txt");
+  assert.equal(base, "-n report.txt");
+  const parts = [1, 2].map((i) => ({ name: pn(base, i, 2), bytes: 3, sha256: "", ok: true }));
+  const text = mt({ name: "Deepesh", slug: "deepesh" }, "c1", "20261213-120000-abcd", "f", { name: base, safeName: base, type: "text/plain", size: 6, sha256: "", parts });
+  const line = text.split("\n").find((l) => l.startsWith("cat "));
+  const dir = fsm.mkdtempSync(pth.join(os.tmpdir(), "bh17-"));
+  fsm.writeFileSync(pth.join(dir, parts[0].name), "abc");
+  fsm.writeFileSync(pth.join(dir, parts[1].name), "def");
+  execFileSync("sh", ["-c", line], { cwd: dir });
+  assert.equal(fsm.readFileSync(pth.join(dir, base), "utf8"), "abcdef");
+  fsm.rmSync(dir, { recursive: true, force: true });
 });

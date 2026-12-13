@@ -11,7 +11,7 @@
   "use strict";
   var cfg = root.AGENT_WEBCHAT_CONFIG || {};
   var K = { cache: "agentPrefs", pending: "agentPrefsPending", code: "agentAccessCode", other: "agentOtherDevices" };
-  var STALE_MS = 5 * 60000, VISIBLE_MS = 60000, TITLE_MAX = 80, GROUP_MAX = 40;
+  var STALE_MS = 5 * 60000, VISIBLE_MS = 60000, TITLE_MAX = 80, GROUP_MAX = 40, GROUPS_MAX = 50; // GROUPS_MAX = the Worker's PREFS_GROUPS_MAX
 
   /* ---------- pure helpers (tested in worker/test/prefs194.test.js) ---------- */
   /** Short fingerprint of an access code: only to notice that the code changed (the code itself is never sent here). */
@@ -102,7 +102,7 @@
     return left;
   }
 
-  var api = { chunk: chunk, rest: rest, CHUNK: CHUNK, fp: fp, cleanTitle: cleanTitle, cleanGroup: cleanGroup, addPatch: addPatch, applyPatch: applyPatch, otherValue: otherValue, adoptLocal: adoptLocal, isEmpty: isEmpty, groupNames: groupNames, TITLE_MAX: TITLE_MAX, GROUP_MAX: GROUP_MAX };
+  var api = { chunk: chunk, rest: rest, CHUNK: CHUNK, fp: fp, cleanTitle: cleanTitle, cleanGroup: cleanGroup, addPatch: addPatch, applyPatch: applyPatch, otherValue: otherValue, adoptLocal: adoptLocal, isEmpty: isEmpty, groupNames: groupNames, TITLE_MAX: TITLE_MAX, GROUP_MAX: GROUP_MAX, GROUPS_MAX: GROUPS_MAX };
   root.AgentPrefs = api;
 
   /* ---------- page side ---------- */

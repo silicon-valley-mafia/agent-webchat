@@ -75,3 +75,33 @@ test("#197 bug hunt 2026-12-13: groups named like Object built-ins work (no cras
   const rail = fs.readFileSync(new URL("../../web/rail.js", import.meta.url), "utf8");
   assert.match(rail, /var groups = Object\.create\(null\);/, "the paint map keyed by group names has no prototype either");
 });
+
+// Bug hunt 2026-12-13: the 51st group was silently dropped while the Worker answered saved: true.
+import { droppedGroup, savePrefs } from "../src/prefs.js";
+test("#197 group limit: a 51st group is refused (nothing written), existing groups still work", async () => {
+  const groups = {};
+  for (let i = 0; i < PREFS_GROUPS_MAX; i++) groups["conv-" + i] = "G" + i;
+  const file = Buffer.from(JSON.stringify({ version: 1, groups })).toString("base64");
+  const puts = [];
+  const old = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === "PUT") { puts.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({}) }; }
+    return { ok: true, status: 200, json: async () => ({ sha: "abc", content: file }) };
+  };
+  try {
+    const env = { LOG_REPO: "me/logs", LOG_REPO_TOKEN: "t" };
+    const r = await savePrefs(env, "ravi", { groups: { "conv-x": "Brand new" } });
+    assert.deepEqual(r, { error: "too_many_groups", max: PREFS_GROUPS_MAX });
+    assert.equal(puts.length, 0, "nothing written");
+    const ok = await savePrefs(env, "ravi", { groups: { "conv-x": "G7", "conv-1": "" } });
+    assert.equal(ok.prefs.groups["conv-x"], "G7", "an existing group still takes new chats");
+    assert.equal(puts.length, 1);
+    // freeing a group makes room for a new one in the same patch
+    const swap = await savePrefs(env, "ravi", { groups: { "conv-0": "", "conv-y": "Fresh" } });
+    assert.equal(swap.prefs.groups["conv-y"], "Fresh");
+  } finally { globalThis.fetch = old; }
+  assert.equal(droppedGroup({ groups: { a: "X" } }, { groups: { a: "X", b: "" } }), false, "removing is never a drop");
+  assert.equal(droppedGroup({ groups: {} }, { groups: { a: "X" } }), true);
+  const P = globalThis.AgentPrefs;
+  assert.equal(P.GROUPS_MAX, PREFS_GROUPS_MAX, "page and Worker agree on the limit");
+});

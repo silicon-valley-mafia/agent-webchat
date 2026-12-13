@@ -130,6 +130,12 @@ export function mergePrefs(prefs, patch) {
   return cleanPrefs(out);
 }
 
+/** Pure: did merging lose a group the patch asked for (the PREFS_GROUPS_MAX limit)? */
+export function droppedGroup(merged, patch) {
+  const g = (patch && patch.groups) || {};
+  return Object.keys(g).some((k) => g[k] && merged.groups[k] !== g[k]);
+}
+
 function fromB64(s) {
   const bin = atob(String(s || "").replace(/\s+/g, ""));
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
@@ -158,6 +164,9 @@ export async function savePrefs(env, slug, patch, now = Date.now()) {
     const cur = await readPrefs(env, slug);
     if (cur.error) return cur;
     const prefs = mergePrefs(cur.prefs, patch);
+    // Bug hunt 2026-12-13: a 51st group was dropped by cleanPrefs and the answer still said saved: true (the chat
+    // jumped back out of its new group with no word why). Refuse instead; nothing is written.
+    if (droppedGroup(prefs, patch)) return { error: "too_many_groups", max: PREFS_GROUPS_MAX };
     const updatedAt = new Date(now).toISOString().replace(/\.\d{3}Z$/, "Z");
     const file = JSON.stringify({ version: 1, person: slug, updatedAt, ...prefs }, null, 2) + "\n";
     const req = { message: "prefs(" + slug + ")", content: b64utf8(file), branch: env.LOG_BRANCH || "main" };
@@ -196,6 +205,7 @@ export async function handlePrefs(request, env, origin, now = Date.now()) {
   const pi = patchInput(body);
   if (pi.error) return json(pi, 400, origin);
   const r = await savePrefs(env, person.slug, pi.patch, now);
+  if (r.error === "too_many_groups") return json({ error: r.error, max: r.max }, 400, origin);
   if (r.error) return json({ error: r.error }, r.error === "github_conflict" ? 409 : 502, origin);
   return json({ saved: true, prefs: r.prefs, updatedAt: r.updatedAt }, 200, origin);
 }

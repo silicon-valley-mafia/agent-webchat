@@ -22,8 +22,13 @@ async function bundle(v) {
   if (!r.ok) throw new Error(`unpkg ${v}: HTTP ${r.status}`);
   return Buffer.from(await r.arrayBuffer());
 }
-const acts = `(window.__agentWebchat.cur().store.getState().activities || [])`;
-const count = (role) => `${acts}.filter((a) => a.type === "message" && a.from && a.from.role === "${role}").length`;
+// Page-side checks are FUNCTIONS: the page CSP has no unsafe-eval, so string predicates throw EvalError (run 49180848049)
+const countIn = (role) => (window.__agentWebchat.cur().store.getState().activities || []).filter((a) => a.type === "message" && a.from && a.from.role === role).length;
+const moreUsers = (n) => (window.__agentWebchat.cur().store.getState().activities || []).filter((a) => a.type === "message" && a.from && a.from.role === "user").length > n;
+const lastBotAfter = (n) => {
+  const b = (window.__agentWebchat.cur().store.getState().activities || []).filter((a) => a.type === "message" && a.from && a.from.role === "bot" && (a.text || (a.attachments || []).length));
+  return b.length > n ? String(b[b.length - 1].text || "[attachment]").slice(0, 80) : false;
+};
 
 async function one(browser, v) {
   const res = { version: v, steps: [], errors: [], ok: false };
@@ -53,18 +58,18 @@ async function one(browser, v) {
     const box = page.locator("#chatwrap textarea, #chatwrap input[type=text]").first();
     await box.waitFor({ state: "visible", timeout: 30000 });
     await sleep(3000);
-    const bots0 = await page.evaluate(count("bot"));
-    const users0 = await page.evaluate(count("user"));
+    const bots0 = await page.evaluate(countIn, "bot");
+    const users0 = await page.evaluate(countIn, "user");
     await box.click();
     await box.fill("Automated Web Chat version test (" + v + "). Please reply with one short sentence.");
     await box.press("Enter");
     try {
-      await page.waitForFunction(`${count("user")} > ${users0}`, null, { timeout: 15000 });
+      await page.waitForFunction(moreUsers, users0, { timeout: 15000 });
       step("message sent by typing + Enter");
     } catch (e) {
       throw new Error("typed message did not go out (send box broken in this version)");
     }
-    const h = await page.waitForFunction(`(() => { const b = ${acts}.filter((a) => a.type === "message" && a.from && a.from.role === "bot" && (a.text || (a.attachments || []).length)); return b.length > ${bots0} ? String(b[b.length - 1].text || "[attachment]").slice(0, 80) : false; })()`, null, { timeout: 180000, polling: 1000 });
+    const h = await page.waitForFunction(lastBotAfter, bots0, { timeout: 180000, polling: 1000 });
     const reply = await h.jsonValue();
     step("agent replied");
     const probe = String(reply).replace(/[*_`#>\[\]()!|~\\]/g, " ").replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" ");

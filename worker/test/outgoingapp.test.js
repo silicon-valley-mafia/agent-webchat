@@ -21,6 +21,7 @@ function sandbox({ cfg = {}, begin } = {}) {
   const log = { notices: [], retries: [], queued: [], states: [], begun: [] };
   let n = 0;
   const ctx = {
+    codeOf: (s) => (s && s.code) || "", // W11: app.js reads the code through codeOf()
     cfg, base: "https://worker.example",
     Blob, File, Response, CompressionStream, TextEncoder,
     URL: { createObjectURL: (b) => { const u = "blob:page/" + ++n; blobs[u] = b; return u; } },

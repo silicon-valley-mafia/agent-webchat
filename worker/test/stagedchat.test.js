@@ -14,7 +14,7 @@ function cut(name) {
 }
 
 function sandbox() {
-  const ctx = { URL: { revokeObjectURL() {} }, paintStaged() {} };
+  const ctx = { codeOf: (s) => (s && s.code) || "", URL: { revokeObjectURL() {} }, paintStaged() {} };
   vm.createContext(ctx);
   vm.runInContext("var current = null, staged = [], stagedBy = {};\n" + ["switchStaged", "hasStagedFor", "takeStaged"].map(cut).join("\n") +
     "\nthis.api = { switchStaged, hasStagedFor, takeStaged, stage: (f) => staged.push({ file: f }), " +

@@ -21,6 +21,7 @@ function sandbox(replies = []) {
   const log = { bodies: [], states: [], timers: [], notes: [], keepalive: [] };
   let pending = [];
   const ctx = {
+    codeOf: (s) => (s && s.code) || "", // W11: app.js reads the code through codeOf()
     K: { logged: "agentLogged" },
     LOG_DEBOUNCE_MS: 4000,
     base: "https://worker.example",
@@ -174,6 +175,7 @@ test("broken stored value → starts empty instead of throwing", () => {
 test("same trim in the 'chat cleared at' markers: clearing an old chat again keeps its marker (else hidden messages return)", () => {
   const store = {};
   const ctx = {
+    codeOf: (s) => (s && s.code) || "", // W11: app.js reads the code through codeOf()
     K: { cleared: "agentCleared" },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
     jsonGet: (st, k, d) => { try { return JSON.parse(st.getItem(k)) || d; } catch (e) { return d; } },

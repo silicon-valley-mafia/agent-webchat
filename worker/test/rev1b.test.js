@@ -16,7 +16,7 @@ function cut(name) {
   return APP.slice(start, Math.min(...ends));
 }
 function run(names, extra = {}, prelude = "") {
-  const ctx = { Date, Math, isFinite, clearTimeout, ...extra };
+  const ctx = { codeOf: (s) => (s && s.code) || "", Date, Math, isFinite, clearTimeout, ...extra };
   vm.createContext(ctx);
   vm.runInContext(prelude + names.map(cut).join("\n") + "\n" + names.map((n) => "this." + n + " = " + n + ";").join(" "), ctx);
   return ctx;
@@ -87,7 +87,7 @@ test("W18: Stop in one chat hides only that chat's replies", () => {
     createStore: (...args) => { const mws = args.slice(1); const st = { mws, dispatch() {} }; stores.push(st); return st; },
     renderWebChat: (p) => p,
   };
-  const ctx = { WebChat: W, AGENT_WEBCHAT_CONFIG: {}, document: { getElementById: () => null } };
+  const ctx = { codeOf: (s) => (s && s.code) || "", WebChat: W, AGENT_WEBCHAT_CONFIG: {}, document: { getElementById: () => null } };
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(STOP, ctx);

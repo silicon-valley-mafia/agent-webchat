@@ -76,6 +76,10 @@
   }
 
   function savedCode() { return localStorage.getItem(K.code); }
+  // W11 (owner choice b, 2026-12-14): the access code is not a field of the session object any more, so
+  // window.__agentWebchat.cur() (read by every add-on script) no longer hands it out. "Remember me" (localStorage) stays.
+  var CODES = new WeakMap();
+  function codeOf(s) { return (s && (CODES.get(s) || s.code)) || savedCode() || ""; } // s.code: only objects built elsewhere (tests)
   /** Banner under the header. Always dismissible (✕); opts.autoHideMs hides it after a while. */
   function notice(text, opts) {
     clearTimeout(noticeTimer);
@@ -262,7 +266,7 @@
     setLogState("Saving…");
     var p = fetch(base + "/log", {
       method: "POST", keepalive: !!(opts && opts.keepalive),
-      headers: { "X-Access-Code": s.code, "Content-Type": "application/json" },
+      headers: { "X-Access-Code": codeOf(s), "Content-Type": "application/json" },
       body: JSON.stringify({ conversationId: s.conversationId, userId: s.userId, since: getLogged(s.conversationId) })
     }).then(function (r) { return r.json(); }).then(function (j) {
       if (j.logged) {
@@ -330,7 +334,7 @@
         return r.blob();
       }).then(function (b) {
         var f = new File([b], label, { type: b.type || "application/octet-stream" });
-        return F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).then(function (a) {
+        return F.beginArtifact({ base: base, code: codeOf(s), conversationId: s.conversationId }, f).then(function (a) {
           if (!a) return fail("saving files is off");
           a.source = "agent";
           a.fromAgent = true;
@@ -387,7 +391,7 @@
     var again = function () { art.attempt = (art.attempt || 0) + 1; queueArtifact(s, file, art, sentToAgent); };
     uploads.active++;
     uploads.queue = uploads.queue.then(function () {
-      return F.uploadArtifact({ base: base, code: s.code, conversationId: s.conversationId }, file, art, setUpState);
+      return F.uploadArtifact({ base: base, code: codeOf(s), conversationId: s.conversationId }, file, art, setUpState);
     }).then(function (res) {
       uploads.failed = !res.ok;
       if (!res.ok) {
@@ -414,11 +418,11 @@
         return p.then(function () {
           if (x.keep) { keep.push(x.keep); return; }
           var f = x.file;
-          var art = saving ? F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).catch(function (e) {
+          var art = saving ? F.beginArtifact({ base: base, code: codeOf(s), conversationId: s.conversationId }, f).catch(function (e) {
             notice("Not saved to GitHub: " + f.name + " (" + (e.code === "too_large" ? "larger than the Worker's ARTIFACT_MAX_BYTES" : e.code === "too_large_for_pool" ? "larger than one artifacts repo may hold (" + (e.maxMB || "?") + " MB)" : e.code === "pool_full" ? "every artifacts repo is full - the owner needs to add a repo" : e.message) + ")", { autoHideMs: 600000 });
             // TODO #24: retry the whole save (a new upload folder); "too large" can't get better by retrying
             if (["too_large", "too_large_for_pool", "pool_full"].indexOf(e.code) < 0) retryButton("🔁 Retry save", function () {
-              F.beginArtifact({ base: base, code: s.code, conversationId: s.conversationId }, f).then(function (a2) {
+              F.beginArtifact({ base: base, code: codeOf(s), conversationId: s.conversationId }, f).then(function (a2) {
                 if (a2) queueArtifact(s, f, a2, true);
               }).catch(function (e2) { notice("Still not saved to GitHub: " + f.name + " (" + e2.message + ")", { autoHideMs: 600000 }); });
             });
@@ -945,13 +949,14 @@
     var holder = {};
     var s = {
       directLine: directLine, store: window.WebChat.createStore ? window.WebChat.createStore({}, storeMiddleware(holder)) : undefined,
-      subs: [], code: code, conversationId: t.conversationId || null, userId: t.userId || ("dl_" + uuid()),
+      subs: [], conversationId: t.conversationId || null, userId: t.userId || ("dl_" + uuid()),
       name: t.name || "", admin: !!t.admin, repos: t.repos || null, startedAt: Date.now(), clockSkew: clockSkew(t), resumed: !!resumed, logTimer: null, dirty: false,
       idleMin: typeof t.idleExpireMin === "number" ? t.idleExpireMin : 0, // TODO-6 #195 (web/idle.js)
       replies: [], replyIndex: {}, pendingSince: 0, queued: 0, lastSent: null,
       activityMiddleware: activityMiddleware(holder)
     };
     holder.s = s;
+    CODES.set(s, code); // W11
 
     s.subs.push(directLine.connectionStatus$.subscribe({
       next: function (st) {
@@ -1127,7 +1132,7 @@
   var PARTIAL_TEXT = "This conversation is longer than the Worker reads in one go - the newest messages may be missing from the file.";
   function downloadCurrent() {
     if (!current || !current.conversationId) return Promise.resolve();
-    return api("/export", current.code, { conversationId: current.conversationId, thinking: true })
+    return api("/export", codeOf(current), { conversationId: current.conversationId, thinking: true })
       .then(function (j) {
         downloadText(j.markdown, j.filename || "conversation.md");
         if (j.partial) notice(PARTIAL_TEXT, { autoHideMs: 60000 }); // agent review W23
@@ -1153,14 +1158,14 @@
   function continueFrom(md) {
     var ids = parseIds(md);
     if (!ids.conversationId) { notice("This transcript has no conversation ID."); return Promise.resolve(); }
-    var code = savedCode() || (current && current.code);
+    var code = savedCode() || (current && codeOf(current));
     return resumeConversation(code, ids.conversationId, ids.userId).then(closePanel).catch(function (e) {
       el.panelBody.insertAdjacentHTML("afterbegin", "<p class='error'>" + esc(e.message) + "</p>");
     });
   }
 
   function showTranscript(item) {
-    var code = savedCode() || (current && current.code);
+    var code = savedCode() || (current && codeOf(current));
     openPanel(item.date + " " + item.time + (item.person ? " · " + item.person : ""));
     return api("/transcript", code, { path: item.path }).then(function (j) {
       el.panelBody.innerHTML = "";
@@ -1178,7 +1183,7 @@
   }
 
   function showHistory() {
-    var code = savedCode() || (current && current.code);
+    var code = savedCode() || (current && codeOf(current));
     openPanel("Conversation history");
     var lastDate = null; // TODO #29: the Worker sends a few days per page; "Load older" appends the next days
     function page(before) {
@@ -1240,7 +1245,7 @@
     newConversation(el.code.value).catch(handleAuthError);
   });
   el.newChat.addEventListener("click", function () {
-    var code = savedCode() || (current && current.code);
+    var code = savedCode() || (current && codeOf(current));
     if (!code) { showGate(); return; }
     newConversation(code).catch(handleAuthError);
   });
@@ -1320,7 +1325,7 @@
     if (!current || !current.mount) return;
     var s = current;
     try { renderChat(s); scheduleDecorate(s); return; } catch (e) {}
-    if (s.conversationId) resumeConversation(s.code, s.conversationId, s.userId).catch(function () {});
+    if (s.conversationId) resumeConversation(codeOf(s), s.conversationId, s.userId).catch(function () {});
   }
   if (window.matchMedia) {
     var mq = window.matchMedia("(prefers-color-scheme: dark)");

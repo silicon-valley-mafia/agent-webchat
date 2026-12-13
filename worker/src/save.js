@@ -13,10 +13,13 @@
  * The message files in the folder stay create-only; this one file is the only thing the Worker updates. History
  * ignores it (it isn't an NNNN-... file) and /transcript doesn't join it in. Parallel saves of the same conversation
  * (two tabs, double click) never fail: a 409 / 422 from GitHub re-reads the current sha and writes again, up to
- * SAVE_ATTEMPTS times. Identical content is not committed again ("unchanged").
+ * SAVE_ATTEMPTS times, with a growing pause between tries (bug hunt 9, 2026-12-13: GitHub can answer the re-read right
+ * after a conflicting write with the OLD sha, so instant retries all lost the race and a double click ended in
+ * github_conflict; peopleadmin.js retryPause, RETRY_WAIT_MS). Identical content is not committed again ("unchanged").
  * Var: SAVE_BUTTON = "off" turns /save off. Needs LOG_REPO + LOG_REPO_TOKEN (write).
  */
 import { contentsUrl, ghHeaders, b64utf8, parseSession } from "./index.js";
+import { retryPause } from "./peopleadmin.js";
 
 export const SAVE_ATTEMPTS = 4;
 /** The /export file name: letters, digits, _ . - only, ends in .md (no folders, no ".."). */
@@ -52,6 +55,7 @@ export async function overwriteFile(env, path, content, message) {
   const branch = env.LOG_BRANCH || "main";
   const b64 = b64utf8(content);
   for (let attempt = 0; attempt < SAVE_ATTEMPTS; attempt++) {
+    await retryPause(attempt, env);
     const g = await fetch(url + "?ref=" + encodeURIComponent(branch), { headers: ghHeaders(env) });
     let sha = null;
     if (g.ok) {

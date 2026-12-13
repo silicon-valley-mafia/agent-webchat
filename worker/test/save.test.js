@@ -24,6 +24,7 @@ const env = {
   LOG_REPO_TOKEN: "gh-token",
   RATE_LIMIT_PER_MIN: "100",
   API_RATE_LIMIT_PER_MIN: "100",
+  RETRY_WAIT_MS: "0",
 };
 const FOLDER = "logs/2/2026-11-27/1700-deepesh--Conv-9-in";
 const FILE = FOLDER + "/2_2026-11-27_1700-deepesh--Conv-9-in.md";

@@ -29,7 +29,7 @@
  * 💾 Save (TODO #57, src/save.js): POST /save {conversationId} commits the ⬇ Download Markdown into the chat's own
  *   log folder (<session folder>/<Download file name>); every later click overwrites it with the whole conversation.
  */
-import worker, { identify, rateLimited, json, people, slugify, oldLogRepos, createOnly, localParts, CONV_RE, fetchActivities } from "./index.js";
+import worker, { identify, rateLimited, json, people, slugify, oldLogRepos, createOnly, localParts, CONV_RE, fetchActivities, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 import { fileRequest } from "./repofile.js";
 import { loadConfig, configEntry, personHeader, SECRET_NAME_RE, uploadDefaultMB, envUploadDefaultMB, DEFAULT_PERSON_UPLOAD_MB } from "./config.js";
 import { saveEnabled, saveExport } from "./save.js";
@@ -320,12 +320,13 @@ async function handleAgents(request, env, registry) {
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
   if (!registry.length) return json({ error: "server_not_configured" }, 500, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
   const code = request.headers.get("X-Access-Code") || "";
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, code);
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   const cf = await configFor(env, person, origin);
@@ -374,14 +375,15 @@ async function handleFile(request, env, ctx) {
   const origin = originOf(request, env);
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
   // Hardening 2026-11-28: /file reads private repos, so it gets a tighter limit of its own as well.
   if (rateLimited("file:" + ip, parseInt(env.FILE_RATE_PER_MIN || "30", 10))) return json({ error: "rate_limited" }, 429, origin);
   const code = request.headers.get("X-Access-Code") || "";
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, code);
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   const cf = await configFor(env, person, origin);
@@ -409,12 +411,13 @@ async function handleSave(request, env, ctx, registry) {
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
   if (!registry.length) return json({ error: "server_not_configured" }, 500, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
   const code = request.headers.get("X-Access-Code") || "";
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, code);
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   if (!saveEnabled(env)) return json({ saved: false, error: "save_disabled" }, 400, origin);
@@ -573,6 +576,11 @@ const app = {
     const url = new URL(request.url);
     // TODO #52 / #53: apply the config repo (agents, repos, hashed codes) once per request; see configEnv().
     const cfg0 = request.method === "OPTIONS" ? null : await loadConfig(rawEnv);
+    // W6: a client over its wrong-code limit gets no code check at all (every route; settings from people.json).
+    if (request.method !== "OPTIONS" && url.pathname !== "/health" && request.headers.get("X-Access-Code") &&
+      guessBlocked(rawEnv, clientKey(request, rawEnv, cfg0 && cfg0.data), cfg0 && cfg0.data)) {
+      return json(GUESS_BLOCKED, 429, originOf(request, rawEnv) || null);
+    }
     const envC = cfg0 ? await configEnv(rawEnv, cfg0, request.headers.get("X-Access-Code") || "") : rawEnv;
     // TODO-6 #148: App installation tokens replace LOG_REPO_TOKEN / ARTIFACT_REPO_TOKEN when the Apps are set up; PAT otherwise.
     const env = request.method === "OPTIONS" ? envC : await withAppTokens(envC);
@@ -638,7 +646,7 @@ const app = {
     const rules = personRules(env, code, person, cf.cfg);
     const pick = pickAgent(registry, allowedAgents(registry, rules), rules, (request.headers.get("X-Agent") || "").trim());
     if (pick.error) {
-      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+      const ip = clientKey(request, env);
       rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10));
       return json({ error: pick.error }, pick.status, origin);
     }

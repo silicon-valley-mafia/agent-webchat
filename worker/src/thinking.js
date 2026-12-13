@@ -11,7 +11,7 @@
  *    directly in the session folder).
  * Limits: 20000 characters; THINKING_RATE_PER_MIN (default 30) per IP. Off: THINKING_LOG = "off" (or no logs repo).
  */
-import worker, { identify, rateLimited, json, createOnly, localParts, CONV_RE } from "./index.js";
+import worker, { identify, rateLimited, json, createOnly, localParts, CONV_RE, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 import { loadConfig } from "./config.js";
 import { personRules, allowedAgents, pickAgent } from "./main.js";
 
@@ -91,12 +91,13 @@ export async function handleThinking(request, env, ctx, registry, now = Date.now
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
   if (!registry.length) return json({ error: "server_not_configured" }, 500, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
   const code = request.headers.get("X-Access-Code") || "";
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, code);
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   if (!thinkingOn(env)) return json({ logged: false, error: "thinking_log_disabled" }, 400, origin);

@@ -199,7 +199,18 @@ export function normalizeConfig(raw) {
   // uploadMaxMB; 0 = no cap. Set on the admin page (Settings tab); absent = the Worker var PERSON_UPLOAD_DEFAULT_MB.
   const ud = raw && raw.uploadDefaultMB;
   if (Number.isInteger(ud) && ud >= 0 && ud <= 100000) out.uploadDefaultMB = ud;
+  // W6 (owner 2026-12-14: "number to be configurable"): wrong-code guard per minute (0 = guard off) and the IPv6
+  // grouping (prefix length; 128 = per address). Absent = Worker vars WRONG_CODE_PER_MIN / IPV6_PREFIX.
+  const wc = raw && raw.wrongCodePerMin;
+  if (Number.isInteger(wc) && wc >= 0 && wc <= 1000) out.wrongCodePerMin = wc;
+  const v6 = raw && raw.ipv6Prefix;
+  if (Number.isInteger(v6) && v6 >= 16 && v6 <= 128) out.ipv6Prefix = v6;
   return out;
+}
+
+/** W6: the people.json data last loaded (or null) - read without a GitHub call (rate-limit paths must stay cheap). */
+export function cachedConfigData() {
+  return cache.data || null;
 }
 
 /**

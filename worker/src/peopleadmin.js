@@ -24,7 +24,7 @@
  *
  * Who: PEOPLE_ADMIN = "owner" (default: the ACCESS_CODE only) | "admins" (every admin code) | "off".
  */
-import { identify, rateLimited, json, people as secretPeople, slugify } from "./index.js";
+import { identify, rateLimited, json, people as secretPeople, slugify, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 import { configToken, configOn, normalizeConfig, _resetConfigCache } from "./config.js";
 
 export const PEOPLE_ROLES = ["user", "readOnly"];
@@ -307,12 +307,13 @@ export function peopleAdminMode(env) {
 export async function handlePeople(request, env, origin, registry, rand = cryptoRand) {
   if (!origin) return json({ error: "origin_not_allowed" }, 403, null);
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const ip = clientKey(request, env);
   if (rateLimited("api:" + ip, parseInt(env.API_RATE_LIMIT_PER_MIN || "60", 10))) return json({ error: "rate_limited" }, 429, origin);
   const code = request.headers.get("X-Access-Code") || "";
+  if (guessBlocked(env, ip)) return json(GUESS_BLOCKED, 429, origin); // W6
   const person = await identify(env, code);
   if (!person) {
-    rateLimited("tok:" + ip, parseInt(env.RATE_LIMIT_PER_MIN || "10", 10));
+    badCode(env, ip); // W6
     return json({ error: "bad_access_code" }, 401, origin);
   }
   const mode = peopleAdminMode(env);

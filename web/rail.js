@@ -565,9 +565,13 @@
       var sel = el("select", "railname");
       sel.setAttribute("aria-label", "Group for this chat");
       var cur0 = groupOfId(id);
-      [["", "No group"]].concat(P().groups().map(function (n) { return [n, "\ud83d\udcc1 " + n]; })).concat([["\u0000new", "New group\u2026"]]).forEach(function (x) {
+      // Bug hunt 2026-12-13: the Worker keeps at most GROUPS_MAX groups; past that "New group" can't work -> say so
+      var full = P().groups().length >= (P().GROUPS_MAX || 50);
+      [["", "No group"]].concat(P().groups().map(function (n) { return [n, "\ud83d\udcc1 " + n]; }))
+        .concat([full ? ["\u0000full", "New group: limit of " + (P().GROUPS_MAX || 50) + " groups reached"] : ["\u0000new", "New group\u2026"]]).forEach(function (x) {
         var o = el("option", "", x[1]);
         o.value = x[0];
+        if (x[0] === "\u0000full") o.disabled = true;
         sel.appendChild(o);
       });
       sel.value = cur0;

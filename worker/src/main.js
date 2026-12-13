@@ -62,9 +62,12 @@ function parseJson(s) {
  * TODO #53: the value of a named secret: a Worker secret of that name, else that key of the AGENT_SECRETS secret
  * (one JSON secret {"DL_SPARK": "...", ...}, so new agents need no new workflow step). "" if missing.
  */
+// Agent review low list (2026-12-13): a config secretName could name ANY Worker secret (LOG_REPO_TOKEN, OWNER_PEPPER...),
+// which was then sent as a bearer token to the Direct Line domain. Worker secrets now only by Direct Line names.
+export const DL_SECRET_NAME_RE = /^(?:DL_[A-Z0-9_]{1,60}|DIRECTLINE_SECRET(?:_[A-Z0-9_]{1,46})?)$/;
 export function secretValue(env, name) {
   if (typeof name !== "string" || !SECRET_NAME_RE.test(name)) return "";
-  if (typeof env[name] === "string" && env[name]) return env[name];
+  if (DL_SECRET_NAME_RE.test(name) && typeof env[name] === "string" && env[name]) return env[name];
   const bag = parseJson(env.AGENT_SECRETS) || {};
   return typeof bag[name] === "string" ? bag[name] : "";
 }
@@ -636,8 +639,12 @@ const app = {
     // TODO-6 #195: idle limit for this person + agent; a chat idle longer than that can't be continued
     const isOwner = !!env.ACCESS_CODE && code === env.ACCESS_CODE;
     const idleH = idleFor(env, cf.cfg, person, a.id, isOwner);
-    if (url.pathname === "/resume" && idleH > 0) {
-      const rb = await request.clone().json().catch(() => ({}));
+    // Agent review low list: the idle check reads the chat from Direct Line, so it runs only AFTER index.js accepted the
+    // /resume (rate limit, code, conversation id); a refused /resume costs nothing and reveals no "last activity".
+    const rb0 = url.pathname === "/resume" && idleH > 0 ? await request.clone().json().catch(() => ({})) : null;
+    const res = await worker.fetch(request, aEnv, ctx);
+    if (rb0 && res.ok) {
+      const rb = rb0;
       if (rb && typeof rb.conversationId === "string" && CONV_RE.test(rb.conversationId)) {
         let last = 0;
         try {
@@ -652,7 +659,6 @@ const app = {
         if (idleExpired(last, idleH)) return json({ error: "conversation_idle_expired", idleHours: idleH, lastActivity: new Date(last).toISOString() }, 410, origin);
       }
     }
-    const res = await worker.fetch(request, aEnv, ctx);
     if ((url.pathname === "/token" || url.pathname === "/resume") && res.ok) {
       const j = await res.json().catch(() => null);
       if (!j) return res;
@@ -695,7 +701,11 @@ export default {
       res = await app.fetch(request, rawEnv, ctx);
     } catch (e) {
       recordError(envFor.get(request) || rawEnv, ctx, request, null);
-      throw e;
+      // Agent review low list: a crash used to reach the page with no CORS headers (the browser only saw "failed to
+      // fetch"); now a JSON 500 the page can read. The error log still records the crash.
+      let origin = null;
+      try { origin = originOf(request, envFor.get(request) || rawEnv) || null; } catch (e2) {}
+      return json({ error: "internal_error" }, 500, origin);
     }
     if (res && res.status >= 400) recordError(envFor.get(request) || rawEnv, ctx, request, res);
     return res;

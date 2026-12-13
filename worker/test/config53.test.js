@@ -85,7 +85,11 @@ test("secretValue: Worker secret first, then AGENT_SECRETS; only valid names", (
   assert.equal(secretValue({ AGENT_SECRETS: '{"DL_X":"b"}' }, "DL_X"), "b");
   assert.equal(secretValue({ AGENT_SECRETS: "not json" }, "DL_X"), "");
   assert.equal(secretValue({ dl_x: "a" }, "dl_x"), "", "lower-case names are not secret names");
-  assert.equal(secretValue({ AGENTS: "x" }, "AGENTS"), "x", "any upper-case Worker var can be named");
+  // agent review low list: only Direct Line names read Worker secrets (was: any upper-case Worker var)
+  assert.equal(secretValue({ AGENTS: "x" }, "AGENTS"), "", "other Worker secrets can not be named");
+  assert.equal(secretValue({ LOG_REPO_TOKEN: "ghp_x" }, "LOG_REPO_TOKEN"), "");
+  assert.equal(secretValue({ DIRECTLINE_SECRET: "d" }, "DIRECTLINE_SECRET"), "d");
+  assert.equal(secretValue({ AGENT_SECRETS: '{"COACH":"c"}' }, "COACH"), "c", "AGENT_SECRETS keys stay free");
 });
 
 test("configEnv: agents merged over AGENTS, secretName replaces a secret, repos switch LOG_REPO / ARTIFACT_REPO", async () => {

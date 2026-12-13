@@ -109,3 +109,4 @@ test("#38 off, empty, too long, switch", async () => {
   d3.postActivity({ type: "message", text: "a" });
   assert.equal(noHeader.posted[0].text, "[session header]\n📌 pinned:\nP\n[end of header]\n\na", "sessionHeader: false drops #51 text, pin still works");
 });
+import "./rev1d.test.js"; // agent review batch D: low list

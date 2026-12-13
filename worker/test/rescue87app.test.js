@@ -19,6 +19,7 @@ function cut(name) {
 function sandbox({ fetchImpl, begin, cfg = {}, activities = [] } = {}) {
   const log = { notices: [], queued: [], begun: [], fetched: [], rescued: [] };
   const ctx = {
+    codeOf: (s) => (s && s.code) || "", // W11: app.js reads the code through codeOf()
     window: {},
     cfg,
     base: "https://worker.example",

@@ -110,7 +110,7 @@ test("#3 part 3 /export: only with {thinking: true} (⬇ Download, 💾 Save); /
 
 test("#3 part 3 page + Save ask for it", () => {
   const app = fs.readFileSync(new URL("../../web/app.js", import.meta.url), "utf8");
-  assert.ok(app.includes('api("/export", current.code, { conversationId: current.conversationId, thinking: true })'));
+  assert.ok(app.includes('api("/export", codeOf(current), { conversationId: current.conversationId, thinking: true })'));
   const main = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
   assert.ok(main.includes("JSON.stringify({ conversationId: id, thinking: true })"));
 });

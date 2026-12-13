@@ -636,7 +636,15 @@
             r.addEventListener("click", function () {
               if (!root.confirm("Put people.json back to the version of " + String(c.at).slice(0, 16) + " (\"" + c.message + "\")? Later changes are undone by a new commit; GitHub keeps every version.")) return;
               r.disabled = true;
-              call({ op: "restore", sha: c.sha }).then(function (x) { r.disabled = false; if (x.error) say(api.why(x), "bad"); else { say("Restored (commit " + String(x.commit || "").slice(0, 8) + ").", "good"); load(); } });
+              var done = function (x) { r.disabled = false; if (x.error) say(api.why(x), "bad"); else { say("Restored (commit " + String(x.commit || "").slice(0, 8) + ").", "good"); load(); } };
+              call({ op: "restore", sha: c.sha }).then(function (x) {
+                // agent review low list: the Worker asks before bringing back access codes removed / changed since
+                if (x.error === "would_revive_codes") {
+                  if (!root.confirm("This version still has the OLD access codes of: " + (x.people || []).join(", ") + ". Restoring makes those codes work again. Restore anyway?")) { r.disabled = false; say("Not restored.", "muted"); return; }
+                  return call({ op: "restore", sha: c.sha, revive: true }).then(done);
+                }
+                done(x);
+              });
             });
             td.appendChild(r);
           } else td.appendChild(el("span", "now", "muted"));

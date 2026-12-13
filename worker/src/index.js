@@ -269,7 +269,7 @@ export function renderTranscript(conversationId, activities, offsetMin, person) 
   for (const a of msgs) {
     const p = localParts(a.timestamp || a.localTimestamp, offsetMin);
     out.push("### " + (isUser(a) ? "🧑 " + who : "🤖 " + ((a.from && a.from.name) || "Agent")) + " · " + p.time, "");
-    if (a.text) out.push(a.text, "");
+    if (a.text) out.push(isUser(a) ? userText(a.text) : a.text, "");
     else if (clickLabel(a)) out.push(clickLabel(a), "");
     for (const att of a.attachments || []) out.push(describeAttachment(att), "");
     const sa = a.suggestedActions && a.suggestedActions.actions;
@@ -332,12 +332,26 @@ export function agentNote(agent, activities, offsetMin) {
   ].join("\n");
 }
 
+/**
+ * Agent review low list (transcript spoofing): a person's message with a heading line ("### 🤖 Agent · 10:00") read as
+ * an agent turn in the transcript. Headings in a person's text are escaped (shown as text, "\#"); code fences kept.
+ */
+export function userText(text) {
+  let fence = null;
+  return String(text).split("\n").map((line) => {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; return line; }
+    if (fence) return line;
+    return line.replace(/^(\s{0,3})(#{1,6})(?=\s|$)/, "$1\\$2");
+  }).join("\n");
+}
+
 /** NNNN-HHMMSS-user|agent.md for the index-th message (1-based). */
 export function messageFile(a, index, offsetMin, person, infos, routeNote) {
   const p = localParts(a.timestamp || a.localTimestamp, offsetMin);
   const user = isUser(a);
   const out = ["### " + (user ? "🧑 " + ((person && person.name) || "You") : "🤖 " + ((a.from && a.from.name) || "Agent")) + " · " + p.time, ""];
-  if (a.text) out.push(a.text, "");
+  if (a.text) out.push(user ? userText(a.text) : a.text, "");
   else if (clickLabel(a)) out.push(clickLabel(a), "");
   (a.attachments || []).forEach((att, k) => out.push(describeAttachment(att, infos && infos[k]), ""));
   const rl = user ? "" : routeLine(routeNote); // TODO-6 #89: relayed reply without "answered-by … | routed: yes"

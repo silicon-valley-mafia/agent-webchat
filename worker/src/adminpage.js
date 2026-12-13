@@ -489,6 +489,10 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
       if (!old.sha) return json({ error: "not_found" }, 404, origin);
       const cur = await readPeopleFile(env);
       if (cur.error) return json({ error: cur.error }, cur.status, origin);
+      // Agent review low list: restoring an old people.json silently brought back codes that were removed or changed
+      // since (= revoked). Now the page has to confirm with revive: true after seeing whose codes come back.
+      const back = revivedCodes(old.raw, cur.raw);
+      if (back.length && body.revive !== true) return json({ error: "would_revive_codes", people: back }, 409, origin);
       const w = await writePeopleFile(env, old.raw, cur.sha, "admin: people.json restored to " + sha.slice(0, 8) + " (admin page, by " + by + ")");
       if (w.conflict) return json({ error: "busy_try_again" }, 409, origin);
       if (w.error) return json(w, w.status || 400, origin);
@@ -535,4 +539,12 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
     return json(r, r.error ? r.status || 400 : 200, origin);
   }
   return json({ error: "bad_op" }, 400, origin);
+}
+
+/** Agent review low list: people whose access code (codeHash) is in the old people.json but not in the current one. */
+export function revivedCodes(oldRaw, curRaw) {
+  const parse = (t) => { try { const j = typeof t === "string" ? JSON.parse(t) : t; return j && typeof j.people === "object" && j.people && !Array.isArray(j.people) ? j.people : {}; } catch (e) { return {}; } };
+  const hashOf = (v) => (v && typeof v.codeHash === "string" ? v.codeHash.trim().toLowerCase() : "");
+  const now = new Set(Object.values(parse(curRaw)).map(hashOf).filter(Boolean));
+  return Object.entries(parse(oldRaw)).filter(([, v]) => hashOf(v) && !now.has(hashOf(v))).map(([k, v]) => (v && v.name) || k).slice(0, 50);
 }

@@ -176,3 +176,41 @@ test("hardening: /file has its own per-IP limit (FILE_RATE_PER_MIN)", async () =
   assert.equal((await call("owner-code", { op: "roots" }, e)).status, 200);
   assert.equal((await call("owner-code", { op: "roots" }, e)).status, 429);
 });
+
+// Bug hunt 13 (2026-12-13): token files and "<name>.env" names were served; an invalid FILE_MAX_BYTES removed the cap.
+import { fileMaxBytes, fileRequest as fileRequest13, FILE_MAX_CAP } from "../src/repofile.js";
+
+test("bug hunt 13: token files and <name>.env names are sensitive", () => {
+  for (const p of ["docs/tokens.md", "docs/github_token.txt", "docs/access-token.md", "Token.md", "docs/prod.env",
+    "docs/prod.env.md", "docs/x.env/notes.md", ".env", "docs/.env.local.txt"]) {
+    assert.equal(sensitive({}, p), true, p);
+  }
+  for (const p of ["docs/tokenizer.md", "docs/dev-env-setup.md", "docs/environment.md", "docs/env/README.md",
+    "docs/secretary-notes.md", "docs/README.md", "docs/prod.envelope.md"]) {
+    assert.equal(sensitive({}, p), false, p);
+  }
+  assert.equal(sensitive({ FILE_SENSITIVE_CHECK: "off" }, "docs/prod.env.md"), false);
+});
+
+test("bug hunt 13: FILE_MAX_BYTES invalid -> default, capped at 1 MB", () => {
+  assert.equal(fileMaxBytes({}), 30720);
+  assert.equal(fileMaxBytes({ FILE_MAX_BYTES: "abc" }), 30720);
+  assert.equal(fileMaxBytes({ FILE_MAX_BYTES: "0" }), 30720);
+  assert.equal(fileMaxBytes({ FILE_MAX_BYTES: "-5" }), 30720);
+  assert.equal(fileMaxBytes({ FILE_MAX_BYTES: "50000" }), 50000);
+  assert.equal(fileMaxBytes({ FILE_MAX_BYTES: "99999999" }), FILE_MAX_CAP);
+});
+
+test("bug hunt 13: an invalid FILE_MAX_BYTES no longer serves a big file", async () => {
+  const base = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ type: "file", name: "big.md", path: "docs/big.md", size: 500000,
+    sha: "s", encoding: "base64", content: "" });
+  try {
+    const env = { FILE_READ_TOKEN: "t", FILE_MAX_BYTES: "abc" };
+    const roots = await fileRequest13(env, "c", { op: "roots" }, ["acme/site/docs/"]);
+    assert.equal(roots.body.maxBytes, 30720);
+    const r = await fileRequest13(env, "c", { op: "get", repo: "acme/site", path: "docs/big.md" }, ["acme/site/docs/"]);
+    assert.equal(r.status, 413);
+    assert.equal(r.body.error, "file_too_large");
+  } finally { globalThis.fetch = base; }
+});

@@ -200,3 +200,26 @@ test("W15 page wiring: app.js hook + reconnect entry keep the code private; inde
   assert.ok(adm.includes("function reconnectCard(") && adm.includes('btn("\\u26d4 Off for everyone", false'));
   assert.ok(!/postActivity/.test(src), "reconnect.js never sends a message itself");
 });
+
+// Agent review W9 (owner yes 2026-12-14): /health says whether the ownership check is on; the admin page warns.
+test("W9: /health ownerCheck on/off (never which secret); admin attention warns when off", async () => {
+  const { default: idx, _resetRateLimiter: rr } = await import("../src/index.js");
+  rr();
+  const h = async (e) => (await (await idx.fetch(new Request("https://w.example/health"), e, { waitUntil() {} })).json());
+  const base = { DIRECTLINE_SECRET: "s", ACCESS_CODE: "o", ALLOWED_ORIGINS: ORIGIN };
+  assert.equal((await h(base)).ownerCheck, "off");
+  const on = { ...base, OWNER_PEPPER: "p", LOG_REPO: "o/l", LOG_REPO_TOKEN: "t" };
+  assert.equal((await h(on)).ownerCheck, "on");
+  assert.equal((await h({ ...on, OWNERSHIP_CHECK: "off" })).ownerCheck, "off");
+  assert.ok(!JSON.stringify(await h(base)).includes("PEPPER"), "no secret names in /health");
+  const js = fs.readFileSync(new URL("../../web/admin.js", import.meta.url), "utf8");
+  const g = { location: { hash: "" } };
+  g.window = g;
+  vm.runInNewContext(js, g);
+  const A = g.AgentAdmin || g.AdminPage || Object.values(g).find((v) => v && typeof v.attention === "function");
+  assert.ok(A, "admin api found");
+  const items = JSON.parse(JSON.stringify(A.attention({}, { ok: true, ownerCheck: "off" }, null, Date.now())));
+  assert.equal(items[0].level, "bad");
+  assert.match(items[0].text, /ownership check is OFF/);
+  assert.equal(JSON.parse(JSON.stringify(A.attention({}, { ok: true, ownerCheck: "on" }, null, Date.now()))).length, 0);
+});

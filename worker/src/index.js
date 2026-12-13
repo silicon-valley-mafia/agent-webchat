@@ -858,6 +858,9 @@ export default {
           logging: Boolean(env.LOG_REPO && env.LOG_REPO_TOKEN),
           artifacts: artifactsEnabled(env),
           people: people(env).length,
+          // agent review W9 (owner yes 2026-12-14): is the chat-ownership check (#49) really on? Only on/off - never
+          // which secret is missing (the admin page explains that).
+          ownerCheck: ownershipOn(env) ? "on" : "off",
         },
         200,
         originOk ? origin : null

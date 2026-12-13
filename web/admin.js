@@ -157,6 +157,8 @@
     var out = [], t = now || Date.now(), today = api.istDay(t);
     d = d || {}; h = h || {};
     if (h.ok === false) out.push({ level: "bad", text: "The Worker reports a problem (see Status below).", tab: "status" });
+    // W9: the ownership check can be off without anyone noticing (it needs OWNER_PEPPER + a logs repo + its token)
+    if (h.ownerCheck === "off") out.push({ level: "bad", text: "The chat-ownership check is OFF: someone with a valid code who learns another person's chat id could open that chat. It needs the OWNER_PEPPER secret, a logs repo + its token, and OWNERSHIP_CHECK not set to \"off\".", tab: "status" });
     var u = Date.parse(until || "");
     if (u && u > t && u - t < 15 * 60000) out.push({ level: "warn", text: "This page turns off in " + Math.max(1, Math.round((u - t) / 60000)) + " min (run the \"Admin page on/off\" workflow again for more time).", tab: "status" });
     var people = (d.idle && d.idle.people) || [];

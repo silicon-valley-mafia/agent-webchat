@@ -621,6 +621,16 @@
     s.queued = (s.queued || 0) + 1;
     paintWork();
   }
+  /** agent review W14 (2026-12-13): Web Chat could not send a message - stop counting it as waiting for a reply. */
+  function sendRejected(s) {
+    if (!s.pendingSince) return;
+    s.queued = Math.max(0, (s.queued || 1) - 1);
+    if (!s.queued) { clearTimeout(s.replyTimer); s.replyTimer = null; s.pendingSince = 0; }
+    if (s === current) {
+      paintWork();
+      notice("A message could not be sent (connection problem). Use Retry under it, or send it again.", { autoHideMs: 60000 });
+    }
+  }
   function markReplied(s) {
     clearTimeout(s.replyTimer);
     s.replyTimer = null;
@@ -708,6 +718,7 @@
             return next(action);
           }
 
+          if (type === "DIRECT_LINE/POST_ACTIVITY_REJECTED" && s) { sendRejected(s); return next(action); } // W14
           var act = type === "DIRECT_LINE/POST_ACTIVITY" && action.payload && action.payload.activity;
           if (!s || !act || act.type !== "message" || (act.channelData && act.channelData.awPrepared)) return next(action);
 
@@ -760,13 +771,22 @@
    * Seen repeatedly at the end of very long conversations: retrying in the same conversation doesn't help, so say so.
    * Only for new replies (not history replayed on resume).
    */
+  /** agent review W16 (2026-12-13): server time minus device time, from the Worker's serverNow (0 if missing). */
+  function clockSkew(t, now) {
+    var n = t && t.serverNow;
+    return typeof n === "number" && isFinite(n) ? n - (now || Date.now()) : 0;
+  }
+  /** An activity from before this tab opened the chat (history replay): compared on the SERVER clock. */
+  function isReplay(s, a) {
+    var t = Date.parse((a && a.timestamp) || "");
+    return !!t && t < s.startedAt + (s.clockSkew || 0) - 5000;
+  }
   function isAgentError(text) {
     return typeof text === "string" && /\bMCS-\d{3,}\b/.test(text) && /error/i.test(text);
   }
   function agentErrorHint(s, a) {
     if (!isAgentError(a.text)) return;
-    var t = Date.parse(a.timestamp || "");
-    if (t && t < s.startedAt - 5000) return;
+    if (isReplay(s, a)) return;
     var code = (/\bMCS-\d{3,}\b/.exec(a.text) || [""])[0];
     notice("The agent hit an error on its side (" + code + "). If it happens again, this conversation is probably stuck - start a New chat (History keeps this one).", { autoHideMs: 120000 });
     var nc = button("New chat", function () { notice(""); el.newChat.click(); });
@@ -923,7 +943,7 @@
     var s = {
       directLine: directLine, store: window.WebChat.createStore ? window.WebChat.createStore({}, storeMiddleware(holder)) : undefined,
       subs: [], code: code, conversationId: t.conversationId || null, userId: t.userId || ("dl_" + uuid()),
-      name: t.name || "", admin: !!t.admin, repos: t.repos || null, startedAt: Date.now(), resumed: !!resumed, logTimer: null, dirty: false,
+      name: t.name || "", admin: !!t.admin, repos: t.repos || null, startedAt: Date.now(), clockSkew: clockSkew(t), resumed: !!resumed, logTimer: null, dirty: false,
       idleMin: typeof t.idleExpireMin === "number" ? t.idleExpireMin : 0, // TODO-6 #195 (web/idle.js)
       replies: [], replyIndex: {}, pendingSince: 0, queued: 0, lastSent: null,
       activityMiddleware: activityMiddleware(holder)
@@ -948,7 +968,7 @@
         if (a.type === "typing" && !mine(s, a)) { agentTyping(s, turnKind(s, a)); return; }
         if (a.type === "endOfConversation" && !mine(s, a)) { if (s.pendingSince && turnKind(s, a) === "end") markReplied(s); return; } // #55
         if (a.type !== "message") return;
-        var old = a.timestamp && Date.parse(a.timestamp) < s.startedAt - 5000;
+        var old = isReplay(s, a);
         if (!old) scheduleLog(s);
         rememberSession(s);
         var isMine = mine(s, a);
@@ -1212,14 +1232,21 @@
     if (cfg.closeChat === false) el.closeChat.remove(), el.closeChat = null;
     else el.closeChat.addEventListener("click", closeCurrent);
   }
+  /** agent review W12 (2026-12-13): every agent* key (code, drafts, pins, reasoning, titles, prefs, rail, ...)
+   *  except this device's look (theme, skin, width, notifications). -> number removed. */
+  var FORGET_KEEP = { agentTheme: 1, agentSkin: 1, agentWidth: 1, agentNotify: 1 };
+  function forgetLocal(store) {
+    var drop = [];
+    for (var i = 0; i < store.length; i++) { var k = store.key(i); if (k && /^agent/.test(k) && !FORGET_KEEP[k]) drop.push(k); }
+    drop.forEach(function (k) { store.removeItem(k); });
+    return drop.length;
+  }
   el.forget.addEventListener("click", function () {
     var s = current;
     current = null;
     stopSession(s, true);
-    localStorage.removeItem(K.code);
-    localStorage.removeItem(K.last);
-    localStorage.removeItem(K.recent);
-    try { sessionStorage.removeItem(K.last); } catch (e) {}
+    forgetLocal(localStorage);
+    try { forgetLocal(sessionStorage); } catch (e) {}
     el.code.value = "";
     el.who.textContent = "";
     sessionButtons(false);

@@ -9,6 +9,7 @@ import "./groups197.test.js"; // TODO-6 #197 (chat groups)
 import "./admin198.test.js"; // TODO-6 #198 (admin page)
 import "./admin199.test.js"; // TODO-6 #199 (admin page tabs, People moved in)
 import "./admin200.test.js"; // TODO-6 #200 (agent looks on the admin page)
+import "./adminlink.test.js"; // 2026-12-13: "(admin)" in the chat header links to admin.html
 
 const R = globalThis.AgentRail;
 const T = globalThis.AgentTime;

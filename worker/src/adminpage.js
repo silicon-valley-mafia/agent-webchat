@@ -26,13 +26,21 @@
  *   {op:"getRaw"} -> {text, sha}   the whole file, every codeHash shown as "(hidden)";
  *   {op:"setRaw", text, sha}       save it back: refused when the file changed since getRaw (changed_reload), when it is
  *        not a JSON object, or when a "(hidden)" codeHash has no saved hash under the same person (can't move hashes).
+ *   2026-12-13 (owner: individual agent colours; repos 1-3 clicks away; more admin features), owner code only except setAgent:
+ *   setAgent look also takes userColor / bubbleColor / textColor (#rrggbb): your bubbles, the agent's bubbles, its text.
+ *   {op:"repoChoices"} -> {repos:[{repo, private, logs, artifacts}]}   repos the Worker's tokens can write (5 min cache)
+ *   {op:"switchLogs", repo}   new logs go there (checked writable first); the old one(s) move to oldLogs (still read)
+ *   {op:"setOldLogs", oldLogs:[...]}   the read-only older logs repos (max 5)
+ *   {op:"history"} -> {items:[{sha, at, message, by}]}   last 15 changes of people.json
+ *   {op:"restore", sha}   write that version back as a new commit (undo; GitHub keeps every version)
  * Writes change config/people.json like the People page (src/peopleadmin.js: PEOPLE_WRITE_TOKEN, else the ops App,
  * else the config token), one commit each, re-applied on a parallel change.
  */
 import { identify, rateLimited, json, people as secretPeople } from "./index.js";
-import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE } from "./config.js";
+import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS } from "./config.js";
 import { normRoot } from "./repofile.js";
-import { readPeopleFile, writePeopleFile, retryPause } from "./peopleadmin.js";
+import { readPeopleFile, writePeopleFile, retryPause, peopleHistory } from "./peopleadmin.js";
+import { ghHeaders } from "./index.js";
 import { normHours } from "./idle.js";
 
 const SLUG_RE = /^[a-z0-9-]{1,24}$/;
@@ -44,7 +52,24 @@ export const LOOK_KEYS = {
   initials: (v) => (v.length <= 3 ? v : undefined),
   color: (v) => (COLOR_RE.test(v) ? v.toLowerCase() : undefined),
   description: (v) => (v.length <= 200 ? v : undefined),
+  // 2026-12-13 (owner: "individual colours for agents"): your bubbles, the agent's bubbles, the agent's text
+  userColor: (v) => (COLOR_RE.test(v) ? v.toLowerCase() : undefined),
+  bubbleColor: (v) => (COLOR_RE.test(v) ? v.toLowerCase() : undefined),
+  textColor: (v) => (COLOR_RE.test(v) ? v.toLowerCase() : undefined),
 };
+
+/** Pure: a list of owner/repo names, cleaned (trim, valid, no repeats, at most max). -> {list} | {error, key} */
+export function repoList(v, max) {
+  if (!Array.isArray(v)) return { error: "bad_repos" };
+  const out = [];
+  for (const x of v) {
+    const t = typeof x === "string" ? x.trim() : "";
+    if (!t) continue;
+    if (!REPO_RE.test(t)) return { error: "bad_repo", key: t.slice(0, 120) };
+    if (out.indexOf(t) < 0) out.push(t);
+  }
+  return out.length > max ? { error: "too_many_repos" } : { list: out };
+}
 
 /** Pure: {on, until} from ADMIN_UNTIL. */
 export function adminWindow(env, now = Date.now()) {
@@ -242,7 +267,95 @@ export function applyAdminChange(raw0, ch) {
     if (!Object.keys(raw.repos).length) delete raw.repos;
     return { raw };
   }
+  // 2026-12-13 (owner: "changing of repos 1-3 clicks away"): new logs go to `repo`; the one(s) used until now are read
+  // from then on (oldLogs, newest first, max 5), so History keeps every chat. A logs POOL keeps its other repos.
+  // ch.envLogs = the Worker's LOG_REPO, used when the file names no logs repo yet.
+  if (ch.op === "switchLogs") {
+    const to = typeof ch.repo === "string" ? ch.repo.trim() : "";
+    if (!REPO_RE.test(to)) return { error: "bad_repo", key: to.slice(0, 120) };
+    if (!isObj(raw.repos)) raw.repos = {};
+    const rr = raw.repos;
+    const cur = Array.isArray(rr.logs) ? rr.logs.filter((x) => typeof x === "string" && REPO_RE.test(x.trim())).map((x) => x.trim())
+      : typeof rr.logs === "string" && REPO_RE.test(rr.logs.trim()) ? [rr.logs.trim()]
+      : typeof ch.envLogs === "string" && REPO_RE.test(ch.envLogs.trim()) ? [ch.envLogs.trim()] : [];
+    if (cur[0] === to) return { error: "already_used" };
+    if (Array.isArray(rr.logs) && cur.length > 1) {
+      rr.logs = [to].concat(cur.filter((x) => x !== to)).slice(0, 5); // pool: new one first, the rest stay in the pool
+    } else {
+      rr.logs = to;
+      const old = Array.isArray(rr.oldLogs) ? rr.oldLogs.filter((x) => typeof x === "string").map((x) => x.trim()) : [];
+      const next = cur.concat(old).filter((x, i, a) => x && x !== to && a.indexOf(x) === i);
+      if (next.length > 5) return { error: "too_many_old", key: next.slice(5).join(", ") };
+      if (next.length) rr.oldLogs = next;
+      else delete rr.oldLogs;
+    }
+    return { raw };
+  }
+  if (ch.op === "setOldLogs") {
+    const l = repoList(ch.oldLogs, 5);
+    if (l.error) return l;
+    if (!isObj(raw.repos)) raw.repos = {};
+    if (l.list.length) raw.repos.oldLogs = l.list;
+    else delete raw.repos.oldLogs;
+    if (!Object.keys(raw.repos).length) delete raw.repos;
+    return { raw };
+  }
   return { error: "bad_op" };
+}
+
+// ---------- 2026-12-13: repo choices for the 🗂️ Repos card ----------
+const CHOICE_TTL_MS = 5 * 60 * 1000;
+let choiceCache = null; // {at, key, v}
+export function _resetRepoChoices() { choiceCache = null; }
+async function reposOf(token, fetchImpl) {
+  const app = String(token).indexOf("ghs_") === 0;
+  const out = [];
+  for (let page = 1; page <= 2; page++) {
+    const url = app ? "https://api.github.com/installation/repositories?per_page=100&page=" + page
+      : "https://api.github.com/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member&page=" + page;
+    let r;
+    try { r = await fetchImpl(url, { headers: ghHeaders({}, null, token) }); } catch (e) { return { error: "github_unreachable", list: out }; }
+    if (!r.ok) return { error: "github_" + r.status, list: out };
+    const j = await r.json().catch(() => null);
+    const items = app ? (j && j.repositories) || [] : Array.isArray(j) ? j : [];
+    for (const x of items) if (x && typeof x.full_name === "string") out.push({ repo: x.full_name, private: !!x.private, push: !x.permissions || x.permissions.push !== false });
+    if (items.length < 100) break;
+  }
+  return { list: out };
+}
+/** -> {repos: [{repo, private, logs: bool, artifacts: bool}], error?}. Tokens never leave the Worker. */
+export async function repoChoices(env, fetchImpl = fetch, now = Date.now()) {
+  const lt = env.LOG_REPO_TOKEN || "", at = env.ARTIFACT_REPO_TOKEN || lt;
+  const key = lt.slice(-6) + "|" + at.slice(-6);
+  if (choiceCache && choiceCache.key === key && now - choiceCache.at < CHOICE_TTL_MS) return choiceCache.v;
+  const by = new Map(), errs = [];
+  const add = async (tok, role) => {
+    if (!tok) return;
+    const r = await reposOf(tok, fetchImpl);
+    if (r.error) errs.push(role + ": " + r.error);
+    for (const x of r.list) {
+      const e = by.get(x.repo) || { repo: x.repo, private: x.private, logs: false, artifacts: false };
+      if (x.push) e[role] = true;
+      by.set(x.repo, e);
+    }
+  };
+  await add(lt, "logs");
+  if (at === lt) for (const e of by.values()) e.artifacts = e.logs;
+  else await add(at, "artifacts");
+  const v = { repos: [...by.values()].sort((a, b) => a.repo.localeCompare(b.repo)), ...(errs.length ? { error: errs.join("; ") } : {}) };
+  choiceCache = { at: now, key, v };
+  return v;
+}
+/** Can the logs token write `repo`? -> "" (yes) | an error code. */
+export async function logsWritable(env, repo, fetchImpl = fetch) {
+  let r;
+  try { r = await fetchImpl("https://api.github.com/repos/" + repo, { headers: ghHeaders(env) }); } catch (e) { return "github_unreachable"; }
+  if (r.status === 404 || r.status === 403) return "repo_not_reachable";
+  if (!r.ok) return "github_" + r.status;
+  const j = await r.json().catch(() => ({}));
+  if (j && j.permissions && j.permissions.push === false) return "repo_not_writable";
+  if (j && j.archived) return "repo_archived";
+  return "";
 }
 
 /** The owner's slug (the secret person whose code is ACCESS_CODE), "" if none. */
@@ -259,7 +372,9 @@ export function adminView(raw, env, registry) {
     const own = isObj(r.agents) && isObj(r.agents[a.id]) ? r.agents[a.id] : {};
     const look = {}; // TODO-6 #200: what the config file itself sets (the rest comes from the AGENTS secret or the id)
     for (const k of Object.keys(LOOK_KEYS)) if (typeof own[k] === "string" && own[k]) look[k] = own[k];
-    return { id: a.id, name: a.name, initials: a.initials || "", color: a.color || "", description: a.description || "", look,
+    const extra = {};
+    for (const k of AGENT_COLOR_KEYS) if (a[k]) extra[k] = a[k];
+    return { id: a.id, name: a.name, initials: a.initials || "", color: a.color || "", description: a.description || "", ...extra, look,
       hours: cfg.agents && cfg.agents[a.id] ? cfg.agents[a.id].idleExpireHours : undefined };
   });
   const seen = new Set();
@@ -281,7 +396,9 @@ export function adminView(raw, env, registry) {
   const rr = isObj(r.repos) ? r.repos : {};
   const shared = { header: cfg.header, artifacts: Array.isArray(rr.artifacts) ? rr.artifacts.filter((x) => typeof x === "string") : typeof rr.artifacts === "string" ? [rr.artifacts] : [],
     artifactsMaxMB: rr.artifactsMaxMB ?? null, artifactsWarnMB: rr.artifactsWarnMB ?? null,
-    logs: Array.isArray(rr.logs) ? rr.logs : typeof rr.logs === "string" ? [rr.logs] : [] }; // TODO-6 #201 (logs: shown only)
+    logs: Array.isArray(rr.logs) ? rr.logs : typeof rr.logs === "string" ? [rr.logs] : [], // TODO-6 #201
+    oldLogs: Array.isArray(rr.oldLogs) ? rr.oldLogs.filter((x) => typeof x === "string") : [],
+    envLogs: typeof env.LOG_REPO === "string" ? env.LOG_REPO : "", envArtifacts: typeof env.ARTIFACT_REPO === "string" ? env.ARTIFACT_REPO : "" };
   return { idle: { global: cfg.idleExpireHours, envDefault: envDefault === undefined ? 24 : envDefault, agents, people }, who: adminWho(env), shared };
 }
 
@@ -353,6 +470,38 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
     if (role !== "owner") return json({ error: "owner_only" }, 403, origin);
     const r = await changeConfig(env, { op: "setAdminPage", slug: body.slug, on: body.on === true },
       "admin: admin page " + (body.on === true ? "allowed for " : "removed from ") + String(body.slug || "") + " (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  if (["repoChoices", "switchLogs", "setOldLogs", "history", "restore"].indexOf(body.op) >= 0) {
+    if (role !== "owner") return json({ error: "owner_only" }, 403, origin); // 2026-12-13: repos + history, owner only
+    if (body.op === "repoChoices") return json(await repoChoices(env), 200, origin);
+    if (body.op === "history") {
+      const h = await peopleHistory(env);
+      return json(h, h.error ? h.status || 502 : 200, origin);
+    }
+    if (body.op === "restore") {
+      const sha = String(body.sha || "");
+      if (!/^[0-9a-f]{40}$/.test(sha)) return json({ error: "bad_sha" }, 400, origin);
+      const old = await readPeopleFile(env, sha);
+      if (old.error) return json({ error: old.error }, old.status || 502, origin);
+      if (!old.sha) return json({ error: "not_found" }, 404, origin);
+      const cur = await readPeopleFile(env);
+      if (cur.error) return json({ error: cur.error }, cur.status, origin);
+      const w = await writePeopleFile(env, old.raw, cur.sha, "admin: people.json restored to " + sha.slice(0, 8) + " (admin page, by " + by + ")");
+      if (w.conflict) return json({ error: "busy_try_again" }, 409, origin);
+      if (w.error) return json(w, w.status || 400, origin);
+      _resetConfigCache();
+      return json({ ok: true, commit: w.commit, via: w.via }, 200, origin);
+    }
+    if (body.op === "switchLogs") {
+      const to = typeof body.repo === "string" ? body.repo.trim() : "";
+      if (!REPO_RE.test(to)) return json({ error: "bad_repo", key: to.slice(0, 120) }, 400, origin);
+      const why = await logsWritable(env, to);
+      if (why) return json({ error: why, key: to }, 400, origin);
+      const r = await changeConfig(env, { op: "switchLogs", repo: to, envLogs: env.LOG_REPO }, "admin: new logs go to " + to + " (admin page, by " + by + ")");
+      return json(r, r.error ? r.status || 400 : 200, origin);
+    }
+    const r = await changeConfig(env, { op: "setOldLogs", oldLogs: body.oldLogs }, "admin: old logs repos (admin page, by " + by + ")");
     return json(r, r.error ? r.status || 400 : 200, origin);
   }
   if (body.op === "setFiles" || body.op === "setHeader" || body.op === "setRepos" || body.op === "getRaw" || body.op === "setRaw") {

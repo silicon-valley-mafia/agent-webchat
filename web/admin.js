@@ -53,7 +53,11 @@
     bad_json: "Not valid JSON", hidden_hash_moved: "A \"(hidden)\" access-code hash can only stay under its own person",
     changed_reload: "The file changed since you loaded it - press Load again (your edits are not saved).",
     unknown_agent: "Unknown agent", busy_try_again: "The file was changing at the same time - try again.",
-    rate_limited: "Too many requests - wait a minute.", origin_not_allowed: "This page's address is not in the Worker's ALLOWED_ORIGINS."
+    rate_limited: "Too many requests - wait a minute.",
+    repo_not_reachable: "The Worker's logs token can't see that repository (give the logs App / token access to it first)",
+    repo_not_writable: "The Worker's logs token can only read that repository", repo_archived: "That repository is archived",
+    already_used: "New logs already go there", too_many_old: "At most 5 older logs repos - remove one first",
+    bad_sha: "Not a version id", origin_not_allowed: "This page's address is not in the Worker's ALLOWED_ORIGINS."
   };
   api.why = function (j) { j = j || {}; return (WHY[j.error] || j.error || "Something went wrong") + (j.key ? ": " + j.key : "") + (j.agent ? ": " + j.agent : ""); };
   /** TODO-6 #200: colours spread around the wheel, readable on light and dark themes. */
@@ -74,12 +78,14 @@
     for (var i = 0; out.length < count; i++) out.push(api.PALETTE[i % api.PALETTE.length]); // more agents than colours
     return out;
   };
+  /** Look keys the page edits; the 3 bubble colours are new 2026-12-13 (owner: individual colours per agent). */
+  api.LOOK_KEYS = ["name", "initials", "color", "userColor", "bubbleColor", "textColor", "description"];
   /** Only the keys that differ from what the config file holds now ("" = remove). */
   api.lookChanges = function (own, form) {
     var ch = {};
-    ["name", "initials", "color", "description"].forEach(function (k) {
+    api.LOOK_KEYS.forEach(function (k) {
       var a = String((own && own[k]) || ""), b = String((form && form[k]) || "").trim();
-      if (k === "color") { a = a.toLowerCase(); b = b.toLowerCase(); }
+      if (/[cC]olor$/.test(k)) { a = a.toLowerCase(); b = b.toLowerCase(); }
       if (a !== b) ch[k] = b;
     });
     return ch;
@@ -110,6 +116,19 @@
     if (h === null) return { mode: "none", text: "", every: "" };
     return { mode: "own", text: h.text || "", every: h.every ? String(h.every) : "" };
   };
+  // ---------- 2026-12-13: 🗂️ Repos card helpers (worker/test/adminrepos.test.js) ----------
+  /** list with `repo` moved to the front ("use this one first"). */
+  api.moveFirst = function (list, repo) {
+    var l = (list || []).filter(function (x) { return x !== repo; });
+    return (list || []).indexOf(repo) >= 0 ? [repo].concat(l) : l;
+  };
+  /** Repos to offer for a role ("logs" | "artifacts"): writable with that role's token, not already used. */
+  api.choicesFor = function (repos, role, used) {
+    var u = used || [];
+    return (repos || []).filter(function (r) { return r && r[role] && u.indexOf(r.repo) < 0; }).map(function (r) { return r.repo; });
+  };
+  /** "people-2026-12-13.json" for the download button. */
+  api.backupName = function (now) { return "people-" + new Date(now || Date.now()).toISOString().slice(0, 10) + ".json"; };
   var TABS = ["status", "people", "agents", "idle", "settings", "access"];
   /** "#idle" -> "idle"; anything unknown -> "status". */
   api.tab = function (hash) { var t = String(hash || "").replace(/^#/, "").toLowerCase(); return TABS.indexOf(t) >= 0 ? t : "status"; };
@@ -278,12 +297,40 @@
     col.setAttribute("aria-label", "Colour for " + a.id);
     on.addEventListener("change", function () { col.disabled = !on.checked; mark(); });
     col.addEventListener("input", function () { sw.style.background = col.value; mark(); });
-    ctd.appendChild(on); ctd.appendChild(col); tr.appendChild(ctd);
+    ctd.appendChild(on); ctd.appendChild(col);
+    // 2026-12-13 (owner: individual colours per agent): your bubbles, the agent's bubbles, its text + a live preview
+    var more = el("details", null, "bubbles"), sum = el("summary", "Bubbles");
+    more.appendChild(sum);
+    var pv = el("div", null, "pv"), pu = el("span", "You: hello", "pvu"), pa = el("span", (a.name || a.id) + ": hi!", "pva");
+    pv.appendChild(pu); pv.appendChild(pa);
+    var extra = {};
+    [["userColor", "Your bubbles", "#2563eb"], ["bubbleColor", "Agent's bubbles", "#f3f4f6"], ["textColor", "Agent's text", "#111827"]].forEach(function (x) {
+      var k = x[0], l = el("label", null, "bc"), cb = el("input"), ci = el("input");
+      cb.type = "checkbox"; cb.checked = !!own[k]; cb.setAttribute("aria-label", "Use " + x[1].toLowerCase() + " colour for " + a.id);
+      ci.type = "color"; ci.value = own[k] || a[k] || x[2]; ci.disabled = !cb.checked; ci.setAttribute("aria-label", x[1] + " for " + a.id);
+      cb.addEventListener("change", function () { ci.disabled = !cb.checked; mark(); });
+      ci.addEventListener("input", mark);
+      l.appendChild(cb); l.appendChild(ci); l.appendChild(doc.createTextNode(" " + x[1]));
+      more.appendChild(l);
+      extra[k] = function () { return cb.checked ? ci.value : ""; };
+    });
+    more.appendChild(pv);
+    if (own.userColor || own.bubbleColor || own.textColor) more.open = true;
+    function preview() {
+      var A = root.AgentAgents, f = form();
+      var p = A && A.palette ? A.palette({ color: f.color, userColor: f.userColor, bubbleColor: f.bubbleColor, textColor: f.textColor }) : null;
+      var o = A && A.paletteStyle ? A.paletteStyle(p, {}) : {};
+      pu.style.background = o.bubbleFromUserBackground || "#2563eb"; pu.style.color = o.bubbleFromUserTextColor || "#ffffff";
+      pa.style.background = o.bubbleBackground || "#f3f4f6"; pa.style.color = o.bubbleTextColor || "#111827";
+      pa.style.borderLeft = "3px solid " + (f.color || "transparent");
+    }
+    ctd.appendChild(more); tr.appendChild(ctd);
     var desc = text("description", a.description, "", 200);
     var acts = el("td", null, "acts"), b = el("button", "Save");
     b.type = "button";
-    function form() { return { name: name.value, initials: ini.value, color: on.checked ? col.value : "", description: desc.value }; }
-    function mark() { tr.className = Object.keys(api.lookChanges(own, form())).length ? "changed" : ""; }
+    function form() { return { name: name.value, initials: ini.value, color: on.checked ? col.value : "", description: desc.value,
+      userColor: extra.userColor(), bubbleColor: extra.bubbleColor(), textColor: extra.textColor() }; }
+    function mark() { tr.className = Object.keys(api.lookChanges(own, form())).length ? "changed" : ""; preview(); }
     [name, ini, desc].forEach(function (i) { i.addEventListener("input", mark); });
     b.addEventListener("click", function () {
       var ch = api.lookChanges(own, form());
@@ -304,6 +351,7 @@
     };
     tr._needs = !own.color && !a.color;
     tb.appendChild(tr);
+    preview();
   }
   function paintLooks() {
     var tb = $("lookrows"), d = st.data;
@@ -397,9 +445,143 @@
       call({ op: "setRepos", artifacts: list, artifactsMaxMB: mx.value, artifactsWarnMB: wn.value }).then(function (j) { ab.disabled = false; if (j.error) say(api.why(j), "bad"); else { say("Saved.", "good"); load(); } });
     });
     af.appendChild(el("div", null, "bar")).appendChild(ab);
-    if (s.logs && s.logs.length) af.appendChild(el("p", "Logs repos (change in the file below): " + s.logs.join(", "), "muted"));
+    // 2026-12-13 (owner: "changing of repos 1-3 clicks away"): ⬆ = use this artifacts repo first (1 click)
+    if (s.artifacts.length > 1) {
+      var up = el("div", null, "bar");
+      up.appendChild(el("span", "Use first: ", "muted"));
+      s.artifacts.slice(1).forEach(function (r) {
+        var b = el("button", "\u2b06 " + r); b.type = "button"; b.disabled = !isOwnerCode;
+        b.title = "New uploads go to " + r + " first (one click, saved at once)";
+        b.addEventListener("click", function () {
+          b.disabled = true;
+          call({ op: "setRepos", artifacts: api.moveFirst(s.artifacts, r) }).then(function (j) { if (j.error) { b.disabled = false; say(api.why(j), "bad"); } else { say("New uploads now go to " + r + " first.", "good"); load(); } });
+        });
+        up.appendChild(b);
+      });
+      af.appendChild(up);
+    }
     sh.appendChild(af);
+    sh.appendChild(reposCard(s, isOwnerCode, ta));
+    sh.appendChild(historyCard(isOwnerCode));
     $("rawload").disabled = !isOwnerCode;
+    $("rawdl").disabled = !isOwnerCode;
+  }
+
+  // ---------- 2026-12-13: 🗂️ Repos card (switch the logs repo in 1-3 clicks) ----------
+  var choices = { list: null, error: "", loading: false };
+  function loadChoices(then) {
+    if (choices.list || choices.loading) { if (then) then(); return; }
+    choices.loading = true;
+    call({ op: "repoChoices" }).then(function (j) {
+      choices.loading = false;
+      choices.list = (j && j.repos) || [];
+      choices.error = (j && j.error) || "";
+      if (then) then();
+    });
+  }
+  function reposCard(s, isOwnerCode, artTa) {
+    var f = el("fieldset", null, "repos"); f.appendChild(el("legend", "\ud83d\uddc2\ufe0f Repos (where logs and uploads go)"));
+    var cur = s.logs.length ? s.logs : s.envLogs ? [s.envLogs] : [];
+    f.appendChild(el("p", "New logs go to: " + (cur.join(", ") || "-") + (s.logs.length ? "" : " (Worker setting)")));
+    var row = el("div", null, "bar"), sel = el("select"), go = el("button", "Switch logs here"), add = el("select"), addb = el("button", "Add to uploads");
+    sel.setAttribute("aria-label", "Repository for new logs"); add.setAttribute("aria-label", "Repository to add to the upload list");
+    go.type = "button"; addb.type = "button"; go.disabled = addb.disabled = true;
+    row.appendChild(sel); row.appendChild(go); f.appendChild(row);
+    var row2 = el("div", null, "bar"); row2.appendChild(add); row2.appendChild(addb); f.appendChild(row2);
+    var note = el("p", "Loading the repositories the Worker can write\u2026", "muted"); f.appendChild(note);
+    function fill() {
+      sel.innerHTML = ""; add.innerHTML = "";
+      var ls = api.choicesFor(choices.list, "logs", cur), as = api.choicesFor(choices.list, "artifacts", s.artifacts);
+      sel.appendChild(new Option(ls.length ? "Pick a repository\u2026" : "No other writable repository", ""));
+      ls.forEach(function (r) { sel.appendChild(new Option(r, r)); });
+      add.appendChild(new Option(as.length ? "Pick a repository\u2026" : "No other writable repository", ""));
+      as.forEach(function (r) { add.appendChild(new Option(r, r)); });
+      note.textContent = choices.error ? "Some repositories could not be listed: " + choices.error : "The old logs repo stays readable (History keeps every chat). Create a new private repo on GitHub first and give the logs App / token access to it.";
+    }
+    sel.addEventListener("change", function () { go.disabled = !isOwnerCode || !sel.value; });
+    add.addEventListener("change", function () { addb.disabled = !isOwnerCode || !add.value; });
+    go.addEventListener("click", function () {
+      var to = sel.value;
+      if (!to || !root.confirm("New chats' logs go to " + to + " from now on; " + (cur.join(", ") || "the old repo") + " stays readable for History. Switch?")) return;
+      go.disabled = true;
+      call({ op: "switchLogs", repo: to }).then(function (j) {
+        if (j.error) { go.disabled = false; say(api.why(j), "bad"); return; }
+        say("New logs now go to " + to + " (within about a minute). Commit " + String(j.commit || "").slice(0, 8) + ".", "good");
+        choices.list = null; load();
+      });
+    });
+    addb.addEventListener("click", function () {
+      var r = add.value; if (!r) return;
+      addb.disabled = true;
+      call({ op: "setRepos", artifacts: s.artifacts.concat([r]) }).then(function (j) {
+        if (j.error) { addb.disabled = false; say(api.why(j), "bad"); return; }
+        say("Added " + r + " to the upload list.", "good"); choices.list = null; load();
+      });
+    });
+    if (s.oldLogs && s.oldLogs.length) {
+      var ol = el("div"); ol.appendChild(el("span", "Older logs (only read): ", "muted"));
+      s.oldLogs.forEach(function (r) {
+        var b = el("button", r + " \u2715"); b.type = "button"; b.disabled = !isOwnerCode;
+        b.title = "Stop reading " + r + " (History then no longer shows chats that only live there)";
+        b.addEventListener("click", function () {
+          if (!root.confirm("Stop reading " + r + "? Chats that only live there disappear from History (the repo itself is not touched).")) return;
+          b.disabled = true;
+          call({ op: "setOldLogs", oldLogs: s.oldLogs.filter(function (x) { return x !== r; }) }).then(function (j) { if (j.error) { b.disabled = false; say(api.why(j), "bad"); } else { say("Removed " + r + ".", "good"); load(); } });
+        });
+        ol.appendChild(b);
+      });
+      f.appendChild(ol);
+    }
+    if (isOwnerCode) loadChoices(fill); else note.textContent = "Only the owner code can change repos.";
+    return f;
+  }
+
+  // ---------- 2026-12-13: recent changes of people.json, one-click restore ----------
+  function historyCard(isOwnerCode) {
+    var f = el("fieldset"); f.appendChild(el("legend", "\ud83d\udd52 Recent changes (undo)"));
+    var b = el("button", "Show the last 15 changes"); b.type = "button"; b.disabled = !isOwnerCode;
+    var list = el("table", null, "hist"); list.hidden = true;
+    b.addEventListener("click", function () {
+      b.disabled = true;
+      call({ op: "history" }).then(function (j) {
+        b.disabled = false;
+        if (j.error) { say(api.why(j), "bad"); return; }
+        list.innerHTML = ""; list.hidden = false;
+        (j.items || []).forEach(function (c, i) {
+          var tr = el("tr");
+          tr.appendChild(el("td", String(c.at || "").replace("T", " ").slice(0, 16)));
+          tr.appendChild(el("td", c.message));
+          var td = el("td");
+          if (i > 0) {
+            var r = el("button", "Restore"); r.type = "button";
+            r.title = "Put people.json back to how it was after this change (a new commit; nothing is lost)";
+            r.addEventListener("click", function () {
+              if (!root.confirm("Put people.json back to the version of " + String(c.at).slice(0, 16) + " (\"" + c.message + "\")? Later changes are undone by a new commit; GitHub keeps every version.")) return;
+              r.disabled = true;
+              call({ op: "restore", sha: c.sha }).then(function (x) { r.disabled = false; if (x.error) say(api.why(x), "bad"); else { say("Restored (commit " + String(x.commit || "").slice(0, 8) + ").", "good"); load(); } });
+            });
+            td.appendChild(r);
+          } else td.appendChild(el("span", "now", "muted"));
+          tr.appendChild(td);
+          list.appendChild(tr);
+        });
+      });
+    });
+    f.appendChild(el("div", null, "bar")).appendChild(b);
+    f.appendChild(list);
+    return f;
+  }
+  function rawDownload() {
+    $("rawdl").disabled = true;
+    call({ op: "getRaw" }).then(function (j) {
+      $("rawdl").disabled = false;
+      if (j.error) { say(api.why(j), "bad"); return; }
+      var a = doc.createElement("a");
+      a.href = URL.createObjectURL(new Blob([j.text], { type: "application/json" }));
+      a.download = api.backupName();
+      doc.body.appendChild(a); a.click(); a.remove();
+      say("Downloaded " + a.download + " (access-code hashes hidden).", "good");
+    });
   }
   var raw = { sha: null };
   function rawLoad() {
@@ -464,6 +646,7 @@
   $("idlefind").addEventListener("input", filterIdle);
   $("lookfill").addEventListener("click", fillLooks);
   $("rawload").addEventListener("click", rawLoad);
+  $("rawdl").addEventListener("click", rawDownload);
   $("rawsave").addEventListener("click", rawSave);
   $("rawtext").addEventListener("input", rawCheck);
   root.addEventListener("hashchange", showTab);

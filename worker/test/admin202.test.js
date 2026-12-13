@@ -67,3 +67,4 @@ test("#202 admin.html has the Needs attention card", () => {
 });
 
 import "./people203.test.js"; // TODO-6 #203: People search + sort
+import "./admin204.test.js"; // TODO-6 #204: unsaved-changes warning

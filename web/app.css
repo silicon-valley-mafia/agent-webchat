@@ -16,6 +16,7 @@ header { padding: 8px 12px; background: var(--header); color: var(--header-text)
 header h1 { font-size: 16px; margin: 0; }
 header .left { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 #who { font-size: 12px; color: #9ca3af; }
+#who a { color: inherit; text-decoration: underline; } /* "(admin)" -> admin.html, follows every skin's #who colour */
 #workstate { font-size: 12px; color: #fde68a; font-variant-numeric: tabular-nums; }
 header .right { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 header button { background: transparent; color: var(--header-text); border: 1px solid #6b7280; border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 13px; }

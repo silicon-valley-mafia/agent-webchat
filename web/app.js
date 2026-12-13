@@ -870,6 +870,29 @@
     }, s.mount);
   }
 
+  /** "Name (admin)" in the header; for admin codes "admin" links to the admin page in a new tab (owner 2026-12-13
+   *  06:19 IST: a shortcut to admin.html for admins). The page itself still checks the code (owner / adminPage: true).
+   *  Off: adminLink: false in config.js (plain text as before). */
+  function paintWho(s) {
+    el.who.textContent = "";
+    if (!s || !s.name) return;
+    el.who.appendChild(document.createTextNode(s.name));
+    if (!s.admin) return;
+    el.who.appendChild(document.createTextNode(" ("));
+    if (cfg.adminLink === false) el.who.appendChild(document.createTextNode("admin"));
+    else {
+      var a = document.createElement("a");
+      a.id = "adminlink";
+      a.href = "admin.html";
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.title = "Open the admin page (new tab; this chat stays open)";
+      a.textContent = "admin";
+      el.who.appendChild(a);
+    }
+    el.who.appendChild(document.createTextNode(")"));
+  }
+
   function startWith(code, t, resumed) {
     var previous = current;
     // P11: re-attaching the same conversation (🌓, skin) keeps what was typed
@@ -936,7 +959,7 @@
     current = s;
     rememberSession(s);
     localStorage.setItem(K.code, code);
-    el.who.textContent = s.name ? s.name + (s.admin ? " (admin)" : "") : "";
+    paintWho(s);
     setLogState("");
     paintWork();
     el.gate.hidden = true;

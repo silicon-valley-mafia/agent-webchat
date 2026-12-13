@@ -61,6 +61,10 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
         run: node tests/layouts/run.mjs --mode undo --out layout-report
+      - name: Content-Security-Policy check (W2)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
+        run: node tests/layouts/run.mjs --mode csp --out layout-report
       - name: Run the checks
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright

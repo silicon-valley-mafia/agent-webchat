@@ -46,6 +46,15 @@ export function messagesOf(markdown) {
   return m ? Number(m[1]) : null;
 }
 
+/** GitHub's (line-wrapped) base64 file content -> text, or "" if missing / not base64. */
+function unb64(b64) {
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(String(b64 || "").replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+  } catch (e) {
+    return "";
+  }
+}
+
 /**
  * Create or overwrite one file. -> {status: "created"|"updated"|"unchanged", sha, commit} or {error}.
  * Reads the current sha first (404 = new file); a write that loses a race (409 / 422) re-reads and tries again.
@@ -62,6 +71,10 @@ export async function overwriteFile(env, path, content, message) {
       const cur = await g.json().catch(() => ({}));
       sha = cur.sha || null;
       if (typeof cur.content === "string" && cur.content.replace(/\s/g, "") === b64) return { status: "unchanged", sha, commit: "" };
+      // Agent review 2026-12-13 (data loss): a slower Save (or its retry after a 409) must not replace a file that
+      // a newer Save already wrote with MORE messages - keep the fuller file and report "unchanged".
+      const had = messagesOf(unb64(cur.content)), have = messagesOf(content);
+      if (had != null && have != null && had > have) return { status: "unchanged", sha, commit: "" };
     } else if (g.status !== 404) {
       return { error: "github_read_" + g.status };
     }

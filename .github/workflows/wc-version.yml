@@ -9,6 +9,8 @@ name: Web Chat version test (live, temporary test code)
 # 2026-12-14 (Deepesh: "regardless of whatever Microsoft throws at us we must be able to run"): also WEEKLY with every
 # mode - pinned 4.18.0, npm 4.19.2, Microsoft's /latest/ today, Microsoft CDN down (nobf) and the unpkg 4.19.2 last
 # resort - so a breaking change at Microsoft is caught here (failed run = GitHub e-mail) before the page needs it.
+# 2026-12-14 (Deepesh "you may fix them"): the weekly run also runs "behaviour" - the agent-review fixes (shared page
+# watcher, dialog focus, silent timer, Esc, sidebar focus, drafts, Mermaid draw) in a real browser on the live page.
 on:
   schedule:
     - cron: "30 1 * * 1"   # Mondays 07:00 IST
@@ -16,7 +18,7 @@ on:
     inputs:
       versions:
         description: "Comma list of modes: 4.18.0 (control), x.y.z (npm build), latest, nobf (Microsoft CDN down), lastresort, addons (Mermaid/KaTeX files on both sites), behaviour (agent-review fixes in a real browser)"
-        default: "4.18.0,4.19.2,latest,nobf,lastresort,addons"
+        default: "4.18.0,4.19.2,latest,nobf,lastresort,addons,behaviour"
       as_schedule:
         description: "Started by the github-mcp schedule watch because GitHub missed the weekly slot (runs exactly like the weekly run)"
         default: "false"

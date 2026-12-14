@@ -15,7 +15,7 @@ const pw = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const PAGE = "https://silicon-valley-mafia.github.io/agent-webchat/";
 const PINNED = "https://cdn.botframework.com/botframework-webchat/4.18.0/webchat.js";
 const CODE = process.env.TEST_CODE || "";
-const VERSIONS = String(process.env.VERSIONS || "4.18.0,4.19.2,latest,nobf,lastresort,addons").split(",").map((s) => s.trim()).filter(Boolean);
+const VERSIONS = String(process.env.VERSIONS || "4.18.0,4.19.2,latest,nobf,lastresort,addons,behaviour").split(",").map((s) => s.trim()).filter(Boolean);
 const OUT = process.env.OUT || "wcversion-report";
 fs.mkdirSync(OUT, { recursive: true });
 if (!CODE) { console.error("TEST_CODE missing"); process.exit(2); }

@@ -513,12 +513,15 @@
    *  2026-12-14 (Deepesh: keep running if either site fails): every file can come from jsDelivr AND unpkg - the same
    *  bytes (sha256 checked on both 2026-12-14), so the SRI hash is the same and a changed file never runs. Order = the
    *  admin page's "Add-on download sites" setting (sent with /token as addonCdns), default jsDelivr then unpkg. */
+  // 2026-12-14: Mermaid 11.4.1 -> 11.17.2 (newest 11.x; same API). 11.4.1 had 4 published advisories: GHSA-8gwm-58g9-j8pw
+  // (XSS, fixed 11.10.0), GHSA-ghcm-xqfw-q4vr (HTML injection, 11.15.0), GHSA-6x64-9x62-f2gx (CSS injection, 11.16.1),
+  // GHSA-2v8p-3f2j-5mp7 (XY chart DoS, 11.16.1). Same bytes on jsDelivr and unpkg (sha256 581ed7d7..., checked).
   var CDN_HOSTS = { jsdelivr: "https://cdn.jsdelivr.net/npm/", unpkg: "https://unpkg.com/" };
   var DEFAULT_CDNS = ["jsdelivr", "unpkg"];
   var cdnOrder = DEFAULT_CDNS.slice();
   function lib(path, sri) { return { path: path, src: CDN_HOSTS.jsdelivr + path, sri: sri }; }
   var CDN = {
-    mermaid: lib("mermaid@11.4.1/dist/mermaid.min.js", "sha256-pDvBr9RG+cTMZqxd1F0C6NZeJvxTROwO94f4jW3bb54="),
+    mermaid: lib("mermaid@11.17.2/dist/mermaid.min.js", "sha256-WB7X10vZBI0OOpE2OSfXLvIpQtdyJUayf3zCnjU5Drg="),
     katex: lib("katex@0.16.11/dist/katex.min.js", "sha256-5r/l3uvUx8zScgVbq2O9OrLHO5B7bmoi01J0CoE4H9Q="),
     katexCss: lib("katex@0.16.11/dist/katex.min.css", "sha256-cXvJrnhTth8PdkVd3fDs1PUnp4P0LeKsJGhImcHEYlg=")
   };

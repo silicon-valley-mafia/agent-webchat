@@ -30,7 +30,7 @@ test("#28 resend: one SEND_MESSAGE into the open chat's store; nothing without a
   const C = w.AgentCopyPrompt;
   assert.equal(C.canSend(), true);
   assert.equal(C.resend("  hello  "), true);
-  assert.equal(JSON.stringify(acts), JSON.stringify([{ type: "WEB_CHAT/SEND_MESSAGE", payload: { text: "hello", method: "keyboard" } }]));
+  assert.equal(JSON.stringify(acts), JSON.stringify([{ type: "WEB_CHAT/SEND_MESSAGE", payload: { text: "hello", method: "keyboard", channelData: { awResend: true } } }]));
   assert.equal(C.resend("   "), false);
   assert.equal(acts.length, 1);
   assert.equal(load("copyprompt.js").AgentCopyPrompt.resend("x"), false, "group page: no __agentWebchat");

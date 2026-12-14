@@ -3,6 +3,7 @@ import { test } from "node:test";
 import "./rev1b.test.js"; // agent review batch B (W12, W14, W16, W18)
 import "./rev1e.test.js"; // agent review batch E (REV1b: missed items, 2026-12-14)
 import "./rev1f.test.js"; // agent review batch F (gaAA01 front-end lows, 2026-12-14)
+import "./a11y24.test.js"; // agent review batch G (gaAA01 2.4 accessibility / performance, 2026-12-14)
 import assert from "node:assert/strict";
 import "../../web/stop.js";
 

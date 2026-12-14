@@ -119,13 +119,15 @@
     ".aw-send:hover,.aw-send:focus-visible{background:rgba(127,127,127,.15)}" +
     ".aw-send:focus-visible{outline:2px solid currentColor;outline-offset:-2px}";
   (doc.head || doc.documentElement).appendChild(css);
-  if (typeof root.MutationObserver === "function") {
-    var queued = false;
-    var mo = new root.MutationObserver(function () {
-      if (queued) return;
-      queued = true;
-      (root.requestAnimationFrame || setTimeout)(function () { queued = false; api.ensure(); });
-    });
+  var queued = false;
+  var later = function () {
+    if (queued) return;
+    queued = true;
+    (root.requestAnimationFrame || setTimeout)(function () { queued = false; api.ensure(); });
+  };
+  if (root.AgentDom && root.AgentDom.watch) { root.AgentDom.watch(later); if (doc.body) api.ensure(); else doc.addEventListener("DOMContentLoaded", function () { api.ensure(); }); } // one shared observer (domwatch.js)
+  else if (typeof root.MutationObserver === "function") {
+    var mo = new root.MutationObserver(later);
     var start = function () { if (doc.body) { mo.observe(doc.body, { childList: true, subtree: true }); api.ensure(); } };
     if (doc.body) start(); else doc.addEventListener("DOMContentLoaded", start);
   }

@@ -153,7 +153,8 @@
   };
   function start() {
     var target = doc.getElementById("app") || doc.body;
-    new root.MutationObserver(schedule).observe(target, { childList: true, subtree: true });
+    if (root.AgentDom && root.AgentDom.watch) root.AgentDom.watch(schedule); // one shared observer (domwatch.js)
+    else new root.MutationObserver(schedule).observe(target, { childList: true, subtree: true });
     setInterval(schedule, 3000); // the agent list can arrive after the first paint
     schedule();
   }

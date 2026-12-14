@@ -38,7 +38,7 @@
       <div class="left">
         <h1 id="title">Agent</h1>
         <span id="who"></span>
-        <span id="workstate" hidden aria-live="polite"></span>
+        <span id="workstate" hidden role="timer" aria-live="off" data-aw-quiet></span>
       </div>
       <div class="right">
         <span id="upstate" title="Attached files being saved to GitHub"></span>
@@ -77,6 +77,8 @@
       <div id="historybody"></div>
     </section>
   </div>
+  <script src="domwatch.js"></script><!-- gaAA01 2.4: ONE shared page watcher instead of seven (domWatch: false = off); before every module that watches -->
+  <script src="dialogs.js"></script><!-- gaAA01 2.4: panels get aria-modal, a Tab trap and focus back on close (dialogFocus: false = off) -->
   <script src="groupbtn.js"></script><!-- W2: 🧪 Group button (was an inline script + onclick; CSP blocks both) -->
   <script src="extras.js"></script><!-- draft autosave, reconnect banner, version stamp: first, so it sees every Direct Line -->
   <script src="files.js"></script>

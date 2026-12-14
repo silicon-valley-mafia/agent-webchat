@@ -622,13 +622,45 @@
 
   // ---------------- "agent is working" (TODO #13) ----------------
   var workTimer = null;
+  // agent review gaAA01 2.4 (2026-12-14): the seconds counter is a silent timer (it was a live region read out every
+  // second); a hidden note announces only real changes (working / how many queued / done). data-aw-quiet: the
+  // shared page watcher (domwatch.js) ignores this line.
+  var workSaid = "", workConv = "";
+  function workNote() {
+    if (!el.workNote && el.work && el.work.parentNode) {
+      el.work.setAttribute("role", "timer");
+      el.work.setAttribute("aria-live", "off");
+      el.work.setAttribute("data-aw-quiet", "");
+      var n = document.createElement("span");
+      n.id = "worknote";
+      n.className = "aw-sr";
+      n.setAttribute("aria-live", "polite");
+      n.setAttribute("data-aw-quiet", "");
+      el.work.parentNode.insertBefore(n, el.work.nextSibling);
+      el.workNote = n;
+    }
+    return el.workNote;
+  }
+  function sayWork(t) {
+    if (t === workSaid) return;
+    workSaid = t;
+    var n = workNote();
+    if (n) n.textContent = t;
+  }
   function paintWork() {
     var s = current;
     if (!el.work) return;
-    if (!s || !s.pendingSince) { el.work.textContent = ""; el.work.hidden = true; clearInterval(workTimer); workTimer = null; return; }
+    // "Agent finished" only when THIS chat stopped working (not when you switch to a chat that isn't working)
+    if (!s || !s.pendingSince) { sayWork(workSaid && workSaid !== "Agent finished" && s && s.conversationId === workConv ? "Agent finished" : workSaid === "Agent finished" ? workSaid : ""); el.work.textContent = ""; el.work.hidden = true; clearInterval(workTimer); workTimer = null; return; }
     var secs = Math.round((Date.now() - s.pendingSince) / 1000);
+    var more = s.queued > 1 ? " · " + (s.queued - 1) + " more message" + (s.queued > 2 ? "s" : "") + " queued" : "";
+    workNote();
     el.work.hidden = false;
-    el.work.textContent = "⏳ Agent is working… " + secs + "s" + (s.queued > 1 ? " · " + (s.queued - 1) + " more message" + (s.queued > 2 ? "s" : "") + " queued" : "");
+    var t = "⏳ Agent is working… " + secs + "s" + more;
+    var tn = el.work.firstChild;
+    if (tn && tn.nodeType === 3 && !tn.nextSibling) tn.data = t; else el.work.textContent = t;
+    workConv = s.conversationId;
+    sayWork("Agent is working" + more);
     if (!workTimer) workTimer = setInterval(paintWork, 1000);
   }
   function markSent(s) {

@@ -9,6 +9,7 @@ RATE_LIMIT_PER_MIN = "10"        # /token and /resume, per IP
 API_RATE_LIMIT_PER_MIN = "60"    # /log /export /history /transcript /agents, per IP
 WRONG_CODE_PER_MIN = "10"        # W6: wrong access codes per minute per client on ANY route, then every code waits ("off" = none); admin Settings wins
 AUTO_RECONNECT = "on"             # W15: dropped chats reconnect by themselves ("off" = never); admin Settings wins
+ADDON_CDNS = "jsdelivr,unpkg"   # 2026-12-14: Mermaid / KaTeX download sites in order (jsdelivr, unpkg); admin Settings wins
 RECONNECT_DELAYS_SEC = "2,5,15"  # W15: seconds before each reconnect try (1-6 tries, 1-300 s each)
 IPV6_PREFIX = "64"               # W6: IPv6 clients share one rate-limit bucket per /64 (128 = per address); admin Settings wins
 LOG_REPO = "silicon-valley-mafia/agent-webchat-logs"

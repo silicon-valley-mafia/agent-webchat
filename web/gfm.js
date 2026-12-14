@@ -509,15 +509,34 @@
     if (last < text.length) out.push({ text: text.slice(last) });
     return out;
   }
-  /** Outside libraries, loaded only when needed. Pinned versions + SRI hashes (sha256 of the exact files, 2026-12-04). */
+  /** Outside libraries, loaded only when needed. Pinned versions + SRI hashes (sha256 of the exact files, 2026-12-04).
+   *  2026-12-14 (Deepesh: keep running if either site fails): every file can come from jsDelivr AND unpkg - the same
+   *  bytes (sha256 checked on both 2026-12-14), so the SRI hash is the same and a changed file never runs. Order = the
+   *  admin page's "Add-on download sites" setting (sent with /token as addonCdns), default jsDelivr then unpkg. */
+  var CDN_HOSTS = { jsdelivr: "https://cdn.jsdelivr.net/npm/", unpkg: "https://unpkg.com/" };
+  var DEFAULT_CDNS = ["jsdelivr", "unpkg"];
+  var cdnOrder = DEFAULT_CDNS.slice();
+  function lib(path, sri) { return { path: path, src: CDN_HOSTS.jsdelivr + path, sri: sri }; }
   var CDN = {
-    mermaid: { src: "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js", sri: "sha256-pDvBr9RG+cTMZqxd1F0C6NZeJvxTROwO94f4jW3bb54=" },
-    katex: { src: "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js", sri: "sha256-5r/l3uvUx8zScgVbq2O9OrLHO5B7bmoi01J0CoE4H9Q=" },
-    katexCss: { src: "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css", sri: "sha256-cXvJrnhTth8PdkVd3fDs1PUnp4P0LeKsJGhImcHEYlg=" }
+    mermaid: lib("mermaid@11.4.1/dist/mermaid.min.js", "sha256-pDvBr9RG+cTMZqxd1F0C6NZeJvxTROwO94f4jW3bb54="),
+    katex: lib("katex@0.16.11/dist/katex.min.js", "sha256-5r/l3uvUx8zScgVbq2O9OrLHO5B7bmoi01J0CoE4H9Q="),
+    katexCss: lib("katex@0.16.11/dist/katex.min.css", "sha256-cXvJrnhTth8PdkVd3fDs1PUnp4P0LeKsJGhImcHEYlg=")
   };
+  /** Sets the site order; anything unknown is dropped, an empty / bad list = the default (never "no site"). */
+  function setCdns(list) {
+    var seen = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (k) {
+      k = String(k || "").toLowerCase();
+      if (CDN_HOSTS[k] && !seen[k]) { seen[k] = 1; out.push(k); }
+    });
+    cdnOrder = out.length ? out : DEFAULT_CDNS.slice();
+    return cdnOrder.slice();
+  }
+  function cdnUrls(item) { return cdnOrder.map(function (k) { return CDN_HOSTS[k] + item.path; }); }
 
   var api = { esc: esc, inline: inline, render: render, renderPrompt: renderPrompt, splitPrompt: splitPrompt, codeText: codeText, safeUrl: safeUrl,
-    fenceLangs: fenceLangs, highlight: highlight, EMOJI: EMOJI, mathHtml: mathHtml, dollarMath: dollarMath, CDN: CDN };
+    fenceLangs: fenceLangs, highlight: highlight, EMOJI: EMOJI, mathHtml: mathHtml, dollarMath: dollarMath, CDN: CDN,
+    CDN_HOSTS: CDN_HOSTS, setCdns: setCdns, cdnUrls: cdnUrls, cdnOrder: function () { return cdnOrder.slice(); } };
   root.AgentGfm = api;
   if (cfg.gfmMarkdown === false) return;
 
@@ -719,16 +738,25 @@
     var st = libs[name];
     if (st) return false;
     libs[name] = "loading";
-    if (css) {
+    var head = doc.head || doc.documentElement;
+    // each file: the first site in the admin order; on an error (site down, blocked, or SRI mismatch) the next one
+    function tryCss(urls, i) {
+      if (i >= urls.length) return;
       var l = doc.createElement("link");
-      l.rel = "stylesheet"; l.href = CDN[css].src; l.integrity = CDN[css].sri; l.crossOrigin = "anonymous";
-      (doc.head || doc.documentElement).appendChild(l);
+      l.rel = "stylesheet"; l.href = urls[i]; l.integrity = CDN[css].sri; l.crossOrigin = "anonymous";
+      l.onerror = function () { if (l.parentNode) l.parentNode.removeChild(l); tryCss(urls, i + 1); };
+      head.appendChild(l);
     }
-    var s = doc.createElement("script");
-    s.src = CDN[name].src; s.integrity = CDN[name].sri; s.crossOrigin = "anonymous"; s.async = true;
-    s.onload = function () { libs[name] = root[globalName] ? "ready" : "failed"; schedule(); };
-    s.onerror = function () { libs[name] = "failed"; };
-    (doc.head || doc.documentElement).appendChild(s);
+    if (css) tryCss(cdnUrls(CDN[css]), 0);
+    function tryJs(urls, i) {
+      if (i >= urls.length) { libs[name] = "failed"; return; }
+      var s = doc.createElement("script");
+      s.src = urls[i]; s.integrity = CDN[name].sri; s.crossOrigin = "anonymous"; s.async = true;
+      s.onload = function () { libs[name] = root[globalName] ? "ready" : "failed"; if (libs[name] === "ready") libs[name + "From"] = urls[i]; schedule(); };
+      s.onerror = function () { if (s.parentNode) s.parentNode.removeChild(s); tryJs(urls, i + 1); };
+      head.appendChild(s);
+    }
+    tryJs(cdnUrls(CDN[name]), 0);
     return false;
   }
   api.libs = libs;

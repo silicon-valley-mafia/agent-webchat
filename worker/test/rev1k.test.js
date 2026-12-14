@@ -18,12 +18,12 @@ test("add-ons: default order jsDelivr first; a failing site falls through to the
   p.G.scan();
   let s = scripts(p, /mermaid/);
   assert.equal(s.length, 1);
-  assert.equal(s[0].src, "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js");
+  assert.equal(s[0].src, "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js");
   assert.equal(s[0].src, p.G.CDN.mermaid.src, "src stays the jsDelivr URL (old callers)");
   s[0].onerror(); // jsDelivr down / blocked / changed file
   s = scripts(p, /mermaid/);
   assert.equal(s.length, 1, "failed tag removed, next one added");
-  assert.equal(s[0].src, "https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js");
+  assert.equal(s[0].src, "https://unpkg.com/mermaid@11.17.2/dist/mermaid.min.js");
   assert.equal(s[0].integrity, p.G.CDN.mermaid.sri, "same fingerprint on the backup site");
   assert.equal(s[0].crossOrigin, "anonymous");
   s[0].onerror(); // both down
@@ -44,7 +44,7 @@ test("add-ons: admin order respected (unpkg first; only one site); bad / empty l
   assert.equal(l2.href, "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css", "stylesheet falls through too");
   assert.equal(l2.integrity, p.G.CDN.katexCss.sri);
   assert.deepEqual(J(p.G.setCdns(["unpkg"])), ["unpkg"], "only one site (emergency)");
-  assert.deepEqual(J(p.G.cdnUrls(p.G.CDN.mermaid)), ["https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"]);
+  assert.deepEqual(J(p.G.cdnUrls(p.G.CDN.mermaid)), ["https://unpkg.com/mermaid@11.17.2/dist/mermaid.min.js"]);
   for (const bad of [[], ["evil.example"], "jsdelivr", null, ["UNPKG", "unpkg"]]) {
     const got = J(p.G.setCdns(bad));
     if (Array.isArray(bad) && bad[0] === "UNPKG") assert.deepEqual(got, ["unpkg"], "case-insensitive, de-duplicated");

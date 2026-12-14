@@ -250,3 +250,13 @@ test("a11y 2.4 reasoning: streamed chunks don't rewrite localStorage; at most on
   timers[1]();
   assert.equal(writes, 2, "the old pending save doesn't write again");
 });
+
+test("Mermaid pinned at 11.x >= 11.16.1 (past every published advisory fix) with its SRI hash, strict mode kept", () => {
+  const g = read("web/gfm.js");
+  const m = /lib\("mermaid@(\d+)\.(\d+)\.(\d+)\/dist\/mermaid\.min\.js", "(sha256-[A-Za-z0-9+/=]{44})"\)/.exec(g);
+  assert.ok(m, "mermaid pin found");
+  const v = [+m[1], +m[2], +m[3]];
+  assert.ok(v[0] === 11 && (v[1] > 16 || (v[1] === 16 && v[2] >= 1)), "11.x at or after 11.16.1, got " + v.join("."));
+  assert.equal(m[4], "sha256-WB7X10vZBI0OOpE2OSfXLvIpQtdyJUayf3zCnjU5Drg=");
+  assert.match(g, /securityLevel: "strict"/);
+});

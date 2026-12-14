@@ -6,6 +6,7 @@
 // Modes: 4.18.0 = control (what the page pins); <x.y.z> = that npm build in the pinned slot; latest = Microsoft's
 // /latest/ in the pinned slot; nobf = Microsoft CDN down (fallback must work); lastresort = only unpkg 4.19.2 reachable.
 // addons = every Mermaid / KaTeX file on every download site with the expected SRI fingerprint (no browser).
+// behaviour = the agent-review fixes on the live page (watcher, dialogs, timer, Esc, sidebar focus, drafts, Mermaid draw).
 import fs from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -153,8 +154,131 @@ async function addons() {
   return res;
 }
 
+// "behaviour" mode (2026-12-14, Deepesh: "verify all the fixes"): the agent-review fixes on the LIVE page in a real
+// browser - shared page watcher, dialog focus (aria-modal, Tab trap, focus back), silent working timer + spoken note,
+// Esc in an open panel does not Stop the reply, sidebar keeps focus while it repaints, reduced motion, sent text is
+// not kept as a draft, and a Mermaid diagram really draws with the pinned version (SRI + render).
+async function behaviour(browser) {
+  const res = { version: "behaviour", steps: [], errors: [], ok: false };
+  const step = (s) => { res.steps.push(s); console.log(`[behaviour] ${s}`); };
+  const check = (name, ok, detail) => {
+    step(`${ok ? "ok" : "FAIL"} ${name}${detail ? " (" + detail + ")" : ""}`);
+    if (!ok) res.errors.push("check failed: " + name + (detail ? " - " + detail : ""));
+  };
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => res.errors.push("pageerror: " + String((e && e.message) || e).slice(0, 300)));
+  page.on("console", (m) => { if (m.type() === "error") res.errors.push("console: " + m.text().slice(0, 200)); });
+  const mm = [];
+  page.on("response", (r) => { if (/mermaid@/.test(r.url())) mm.push(r.status() + " " + r.url().split("?")[0].replace(/^https:\/\//, "")); });
+  const inPanel = () => { const p = document.getElementById("pinpanel"); return !!(p && p.contains(document.activeElement)); };
+  try {
+    await page.goto(PAGE + "?t=" + Date.now(), { waitUntil: "load", timeout: 60000 });
+    await page.fill("#code", CODE);
+    await page.click("#gate button[type=submit]");
+    await page.waitForFunction(() => { const a = window.__agentWebchat; const s = a && a.cur && a.cur(); return !!(s && s.store && s.conversationId); }, null, { timeout: 60000 });
+    step("chat started");
+    const box = page.locator("#chatwrap textarea, #chatwrap input[type=text]").first();
+    await box.waitFor({ state: "visible", timeout: 30000 });
+    await sleep(3000);
+
+    const w = await page.evaluate(() => {
+      const ws = document.getElementById("workstate");
+      return { dom: !!window.AgentDom, subs: window.AgentDom ? window.AgentDom.count() : 0, dlg: !!window.AgentDialogs,
+        role: ws && ws.getAttribute("role"), live: ws && ws.getAttribute("aria-live") };
+    });
+    check("one shared page watcher, 8+ modules on it", w.dom && w.subs >= 8, w.subs + " subscribers");
+    check("dialog helper loaded", w.dlg);
+    check("working counter is a silent timer", w.role === "timer" && w.live === "off", `role=${w.role} aria-live=${w.live}`);
+
+    // dialogs: the pinned-text panel
+    await page.click("#pinbtn");
+    await page.waitForSelector("#pinpanel", { timeout: 10000 });
+    await sleep(400);
+    const d = await page.evaluate(() => ({ modal: document.getElementById("pinpanel").getAttribute("aria-modal") }));
+    check("panel is aria-modal", d.modal === "true", "aria-modal=" + d.modal);
+    check("focus moved into the panel", await page.evaluate(inPanel));
+    let out = 0;
+    for (let i = 0; i < 12; i++) { await page.keyboard.press("Tab"); if (!(await page.evaluate(inPanel))) out++; }
+    for (let i = 0; i < 6; i++) { await page.keyboard.press("Shift+Tab"); if (!(await page.evaluate(inPanel))) out++; }
+    check("Tab / Shift+Tab stay inside the panel", out === 0, out + " escapes in 18 presses");
+    await page.locator("#pinpanel button", { hasText: "Close" }).first().click();
+    await sleep(500);
+    const back = await page.evaluate(() => (document.activeElement && document.activeElement.id) || document.activeElement.tagName);
+    check("closing gives focus back to the button that opened it", back === "pinbtn", "focus on " + back);
+
+    // a reply while a panel is open + Esc; sidebar focus; reduced motion; spoken note
+    const users0 = await page.evaluate(countIn, "user");
+    const bots0 = await page.evaluate(countIn, "bot");
+    const dom0 = await page.evaluate(() => document.querySelectorAll("#chatwrap .webchat__bubble:not(.webchat__bubble--from-user)").length);
+    await box.click();
+    await box.fill("Automated behaviour check. Please think for a moment, then reply with one short sentence.");
+    await box.press("Enter");
+    await page.waitForFunction(moreUsers, users0, { timeout: 15000 });
+    step("message sent");
+    let working = true;
+    try { await page.waitForFunction(() => { const s = window.__agentWebchat.cur(); return !!(s && s.pendingSince); }, null, { timeout: 5000 }); }
+    catch (e) { working = false; step("reply came before the working checks could run - those are skipped"); }
+    if (working) {
+      const note = await page.evaluate(() => (document.getElementById("worknote") || {}).textContent || "");
+      check("spoken note says the agent is working, without a seconds count", /Agent is working/.test(note) && !/\d+s\b/.test(note), JSON.stringify(note));
+      const anim = await page.evaluate(() => { const r = document.querySelector("#rail .railwork"); return r ? getComputedStyle(r).animationName : "no working row"; });
+      if (anim === "no working row") step("no working dot in the sidebar to check (sidebar closed?)");
+      else check("pulsing dot is still with reduced motion", anim === "none", "animation-name " + anim);
+      const key = await page.evaluate(() => { const r = document.querySelector("#rail .railrow[data-key]"); if (!r || !r.offsetParent) return null; r.focus(); return r.getAttribute("data-key"); });
+      if (!key) step("sidebar not visible - focus check skipped");
+      else {
+        await sleep(4500); // the sidebar repaints every 2 s while a chat works
+        const now = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute("data-key"));
+        check("sidebar keeps keyboard focus while it repaints", now === key, "focused " + now);
+      }
+      await page.click("#pinbtn");
+      await page.waitForSelector("#pinpanel", { timeout: 10000 });
+      await page.keyboard.press("Escape");
+      step("Esc pressed with the panel open while the agent works");
+      await sleep(500);
+      if (await page.$("#pinpanel")) await page.locator("#pinpanel button", { hasText: "Close" }).first().click().catch(() => {});
+    }
+    await page.waitForFunction(lastBotAfter, bots0, { timeout: 180000, polling: 1000 });
+    await page.waitForFunction((n) => document.querySelectorAll("#chatwrap .webchat__bubble:not(.webchat__bubble--from-user)").length > n, dom0, { timeout: 30000 })
+      .then(() => check("reply shown (Esc in the panel did not Stop it)", true), () => check("reply shown (Esc in the panel did not Stop it)", false, "no new agent bubble on screen"));
+    if (working) {
+      const fin = await page.waitForFunction(() => /Agent finished/.test((document.getElementById("worknote") || {}).textContent || ""), null, { timeout: 8000 }).then(() => true, () => false);
+      check("spoken note says \"Agent finished\"", fin);
+    }
+    const dr = await page.evaluate(() => { const c = window.__agentWebchat.cur().conversationId; return { ls: localStorage.getItem("agentDraft:" + c), ss: sessionStorage.getItem("agentDraft:" + c) }; });
+    check("sent text is not kept as a draft", !dr.ls && !dr.ss, JSON.stringify(dr));
+
+    // Mermaid: a diagram block in a reply is drawn by the pinned, fingerprinted version
+    await page.evaluate(() => {
+      const b = [...document.querySelectorAll("#chatwrap .webchat__bubble:not(.webchat__bubble--from-user) .webchat__bubble__content")].pop();
+      const pre = document.createElement("pre");
+      pre.setAttribute("data-lang", "mermaid");
+      pre.id = "aw-behaviour-mmd";
+      const code = document.createElement("code");
+      code.textContent = "graph TD\n  A[Start] --> B[Done]";
+      pre.appendChild(code);
+      b.appendChild(pre);
+    });
+    const drawn = await page.waitForFunction(() => { const p = document.getElementById("aw-behaviour-mmd"); const box = p && p.previousSibling; return !!(box && box.classList && box.classList.contains("aw-mermaid") && box.querySelector("svg")); }, null, { timeout: 60000 }).then(() => true, () => false);
+    check("Mermaid diagram drawn (found by the shared watcher, loaded with SRI)", drawn, mm.join(", ") || "no Mermaid request seen");
+    check("Mermaid came from the pinned 11.17.2", mm.some((u) => /^200 .*mermaid@11\.17\.2\//.test(u)), mm.join(", "));
+
+    const real = res.errors.filter((e) => !/favicon|ERR_BLOCKED_BY_CLIENT/i.test(e));
+    res.errors = real;
+    res.ok = real.length === 0;
+  } catch (e) {
+    res.errors.push("FAIL: " + String((e && e.message) || e).slice(0, 300));
+    step("failed: " + String((e && e.message) || e).slice(0, 160));
+  }
+  await page.screenshot({ path: `${OUT}/behaviour.png` }).catch(() => {});
+  await ctx.close();
+  return res;
+}
+
 for (const v of VERSIONS) {
   if (v === "addons") { results.push(await addons()); continue; }
+  if (v === "behaviour") { results.push(await behaviour(browser)); continue; }
   try { results.push(await one(browser, v)); }
   catch (e) { results.push({ version: v, steps: ["setup failed"], errors: ["FAIL: " + String((e && e.message) || e).slice(0, 300)], ok: false }); }
 }

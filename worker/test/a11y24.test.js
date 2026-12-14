@@ -19,6 +19,7 @@ function makeDoc() {
       getAttribute(k) { return k in this.attrs ? String(this.attrs[k]) : null; },
       setAttribute(k, v) { this.attrs[k] = String(v); if (k === "tabindex") this.tabIndex = +v; },
       hasAttribute(k) { return k in this.attrs; },
+      removeAttribute(k) { delete this.attrs[k]; },
       appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; },
       removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; return c; },
       remove() { if (this.parentNode) this.parentNode.removeChild(this); },
@@ -142,6 +143,40 @@ test("a11y 2.4 dialogs: aria-modal, focus moves in, Tab wraps both ways, focus g
   assert.equal(doc.activeElement, opener, "closing (removed) gives focus back");
   assert.equal(key(false).defaultPrevented, false, "no panel open: Tab untouched");
   assert.equal(A.open().length, 0);
+});
+
+test("a11y 2.4 dialogs: a click outside makes the panel non-modal until focus comes back (no backdrop)", () => {
+  const doc = makeDoc();
+  const window = { AGENT_WEBCHAT_CONFIG: {}, document: doc, queueMicrotask };
+  run("dialogs.js", window);
+  const A = window.AgentDialogs;
+  const send = doc.body.appendChild(doc.el("button"));
+  const dlg = doc.el("div", { role: "dialog" });
+  const inner = dlg.appendChild(doc.el("button"));
+  doc.body.appendChild(dlg);
+  A.sync();
+  assert.equal(dlg.getAttribute("aria-modal"), "true");
+  doc.listeners.pointerdown.forEach((f) => f({ target: inner }));
+  assert.equal(dlg.getAttribute("aria-modal"), "true", "a click inside changes nothing");
+  doc.listeners.pointerdown.forEach((f) => f({ target: send }));
+  assert.equal(dlg.getAttribute("aria-modal"), null, "clicked outside: no longer claims to be modal");
+  send.focus();
+  const e = { key: "Tab", shiftKey: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  A.onKey(e);
+  assert.equal(e.defaultPrevented, false, "Tab is not pulled back into a panel the user left");
+  doc.listeners.focusin.forEach((f) => f({ target: inner }));
+  assert.equal(dlg.getAttribute("aria-modal"), "true", "focus back inside: modal again");
+  const pre = doc.el("div", { role: "dialog", "aria-modal": "true" });
+  doc.body.appendChild(pre);
+  A.sync();
+  doc.listeners.pointerdown.forEach((f) => f({ target: send }));
+  assert.equal(pre.getAttribute("aria-modal"), "true", "a panel that set aria-modal itself keeps it");
+});
+
+test("a11y 2.4: the note says \"Agent finished\" only when the chat on screen stopped working", () => {
+  const app = read("web/app.js");
+  assert.match(app, /s && s\.conversationId === workConv \? "Agent finished"/);
+  assert.match(app, /workConv = s\.conversationId;\s*sayWork\("Agent is working" \+ more\);/);
 });
 
 test("a11y 2.4 dialogs: a panel's own focus is kept, a module's focus after close is kept; off switch", () => {

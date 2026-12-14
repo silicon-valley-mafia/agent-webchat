@@ -37,7 +37,16 @@
     return out;
   };
   function focus(n) { if (!n) return; try { n.focus({ preventScroll: true }); } catch (e) { try { n.focus(); } catch (e2) {} } }
-  function top() { for (var i = open.length - 1; i >= 0; i--) if (shown(open[i].el)) return open[i].el; return null; }
+  function top() { for (var i = open.length - 1; i >= 0; i--) if (shown(open[i].el) && !open[i].left) return open[i].el; return null; }
+  function entry(el) { for (var i = 0; i < open.length; i++) if (open[i].el === el) return open[i]; return null; }
+  // The panels have no backdrop: a mouse click outside still works. Then the panel stops claiming to be modal (and
+  // Tab is not pulled back into it) until focus goes back inside - so screen readers are never told the page behind
+  // is unavailable while it is being used (baOC02 review, 2026-12-14).
+  function leave(o) { o.left = true; if (o.madeModal) o.el.removeAttribute("aria-modal"); }
+  function rejoin(o) { o.left = false; if (o.madeModal) o.el.setAttribute("aria-modal", "true"); }
+  api.onPointer = function (e) {
+    for (var i = 0; i < open.length; i++) if (!open[i].left && shown(open[i].el) && !open[i].el.contains(e.target)) leave(open[i]);
+  };
 
   api.sync = function () {
     // panels that closed: give focus back
@@ -57,9 +66,10 @@
     for (var k = 0; k < all.length; k++) {
       var el = all[k];
       if (!shown(el) || open.some(function (x) { return x.el === el; })) continue;
-      if (el.getAttribute("aria-modal") !== "true") el.setAttribute("aria-modal", "true");
+      var made = el.getAttribute("aria-modal") !== "true";
+      if (made) el.setAttribute("aria-modal", "true");
       var act = doc.activeElement;
-      open.push({ el: el, back: act && act !== doc.body && !el.contains(act) ? act : lastOutside });
+      open.push({ el: el, back: act && act !== doc.body && !el.contains(act) ? act : lastOutside, madeModal: made, left: false });
       if (!el.contains(doc.activeElement)) {
         var f = api.focusables(el)[0];
         if (!f) { if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1"); f = el; }
@@ -85,7 +95,13 @@
     else if (!e.shiftKey && a === last) { e.preventDefault(); focus(first); }
   };
   doc.addEventListener("keydown", api.onKey, true);
-  doc.addEventListener("focusin", function (e) { if (!panelOf(e.target)) lastOutside = e.target; }, true);
+  doc.addEventListener("focusin", function (e) {
+    var p = panelOf(e.target), o = p && entry(p);
+    if (!p) lastOutside = e.target;
+    else if (o && o.left) rejoin(o);
+  }, true);
+  doc.addEventListener("pointerdown", api.onPointer, true);
+  doc.addEventListener("mousedown", api.onPointer, true); // older browsers without pointer events
 
   var queued = false;
   function later() {

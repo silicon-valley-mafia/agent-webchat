@@ -38,7 +38,14 @@ async function one(browser, v) {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => res.errors.push("pageerror: " + String((e && e.message) || e).slice(0, 300)));
-  page.on("console", (m) => { if (m.type() === "error") res.errors.push("console: " + m.text().slice(0, 300)); });
+  // URLs this test blocks on purpose (nobf / lastresort): the browser's own "Failed to load resource" for them is expected
+  const blocked = new Set();
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const at = String((m.location() && m.location().url) || "");
+    if (/Failed to load resource/i.test(m.text()) && blocked.has(at)) return;
+    res.errors.push("console: " + m.text().slice(0, 200) + (at ? " @ " + at.split("?")[0].slice(0, 100) : ""));
+  });
   // which URL failed (console only says "status of 503"); query strings dropped so nothing secret is printed
   page.on("response", (r) => { if (r.status() >= 400) res.steps.push(`HTTP ${r.status()} ${r.request().method()} ${r.url().split("?")[0].slice(0, 120)}`); });
   // which Web Chat bundle the page really ran (first webchat.js that answered 200)
@@ -54,11 +61,15 @@ async function one(browser, v) {
     step(`Microsoft /latest/ swapped in (${body.length} bytes)`);
   } else if (v === "nobf") {
     // Microsoft's CDN completely down -> wcfallback.js must bring Web Chat from another CDN
-    await page.route("https://cdn.botframework.com/**", (route) => route.abort());
+    await page.route("https://cdn.botframework.com/**", (route) => { blocked.add(route.request().url()); return route.abort(); });
     step("cdn.botframework.com blocked");
   } else if (v === "lastresort") {
     // every 4.18 source down -> only the unpkg 4.19.2 last resort may answer
-    await page.route(/botframework-webchat.*webchat\.js/, (route) => (route.request().url().includes("@4.19.2") ? route.continue() : route.abort()));
+    await page.route(/botframework-webchat.*webchat\.js/, (route) => {
+      if (route.request().url().includes("@4.19.2")) return route.continue();
+      blocked.add(route.request().url());
+      return route.abort();
+    });
     step("every Web Chat source blocked except unpkg 4.19.2");
   } else {
     const body = await bundle(v);
@@ -128,4 +139,6 @@ const lines = ["### Web Chat version test (live page, real agent)", "", "| Versi
 for (const r of results) lines.push(`| ${r.version} | ${r.ok ? "PASS" : "FAIL"} | ${r.steps.join("; ").replace(/\|/g, "/")} | ${r.errors.length ? r.errors.map((e) => e.replace(/\|/g, "/")).join("<br>").slice(0, 900) : "none"} |`);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
 console.log(lines.join("\n"));
+// every error in full on its own line (the table cell is cut)
+for (const r of results) for (const e of r.errors) console.log(`ERROR [${r.version}] ${e}`);
 process.exit(results.every((r) => r.ok) ? 0 : 1);

@@ -86,8 +86,8 @@
   var foot = el("div", "bar");
   [top, info, status, list, foot].forEach(function (x) { box.appendChild(x); });
   document.body.appendChild(box);
-  input.addEventListener("keydown", function (e) { if (e.key === "Enter") go(input.value); if (e.key === "Escape") box.hidden = true; });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !box.hidden) box.hidden = true; });
+  input.addEventListener("keydown", function (e) { if (e.key === "Enter") go(input.value); if (e.key === "Escape") { e.preventDefault(); box.hidden = true; } });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !box.hidden) { e.preventDefault(); box.hidden = true; } }); // (Esc must not also Stop)
 
   function setStatus(t, err) { status.textContent = t || ""; status.className = err ? "err" : ""; }
   function errText(j) {

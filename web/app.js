@@ -551,7 +551,13 @@
     if (!s || !s.conversationId) return;
     try {
       if (text && String(text).trim()) sessionStorage.setItem(K.draft + s.conversationId, String(text));
-      else sessionStorage.removeItem(K.draft + s.conversationId);
+      else {
+        sessionStorage.removeItem(K.draft + s.conversationId);
+        // agent review (gaAA01): extras.js keeps a second draft copy in localStorage (same key) and only cleared it on
+        // Enter / a send-form click, so text sent another way (Send button, queue, Resend) came back after a reload.
+        // Web Chat empties the send box after every send: clear that copy too.
+        try { localStorage.removeItem(K.draft + s.conversationId); } catch (e2) {}
+      }
     } catch (e) {}
   }
   function loadDraft(conversationId) {

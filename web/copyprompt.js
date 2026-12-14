@@ -28,7 +28,17 @@
     return t.slice(end + END.length).replace(/^\n+/, "").trim();
   }
   /** ...and a #37b "[route: coach]" line, so Copy / Reuse give back only what you typed. */
-  api.stripHeader = function (text) { return stripHeader0(text).replace(/^\[route: [A-Za-z0-9_-]+\]\n?/, "").trim(); };
+  // agent review (gaAA01): the route line and the session header can come in either order; stripping only one order
+  // left an old "[route: x]" in Resend and route.js added a second one. Strip both, any order, until nothing changes.
+  api.stripHeader = function (text) {
+    var t = String(text == null ? "" : text), prev;
+    for (var i = 0; i < 6; i++) {
+      prev = t;
+      t = stripHeader0(t.replace(/^\s+/, "")).replace(/^\[route: [A-Za-z0-9_-]+\][ \t]*(\r?\n|$)/, "");
+      if (t === prev) break;
+    }
+    return t.trim();
+  };
 
   function legacyCopy(doc, text) {
     var ta = doc.createElement("textarea");

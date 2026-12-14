@@ -47,7 +47,8 @@
     if (pick && nums.indexOf(pick) < 0) pick = "";
     nums.sort(function (a, b) { return Number(a) - Number(b); });
     var key = nums.join(",") + "|" + pick;
-    if (bar && bar.getAttribute("data-key") === key) return;
+    // agent review (gaAA01): rows added by "Load older" (same agents) were never filtered - always apply
+    if (bar && bar.getAttribute("data-key") === key) { apply(body); return; }
     if (!bar) {
       bar = doc.createElement("div");
       bar.className = "aw-hfilter";
@@ -80,7 +81,7 @@
   function schedule() { if (!timer) timer = setTimeout(function () { timer = null; paint(); }, 100); }
   function start() {
     var body = doc.getElementById("historybody");
-    if (body) new root.MutationObserver(schedule).observe(body, { childList: true });
+    if (body) new root.MutationObserver(schedule).observe(body, { childList: true, subtree: true });
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else start();
 })(typeof window !== "undefined" ? window : globalThis);

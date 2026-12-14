@@ -133,7 +133,7 @@
         if (t === els.more || right.contains(t)) return;
         setMenu(false);
       }, true);
-      doc.addEventListener("keydown", function (e) { if (e.key === "Escape" && html().classList.contains("aw-phone-menu")) setMenu(false); });
+      doc.addEventListener("keydown", function (e) { if (e.key === "Escape" && html().classList.contains("aw-phone-menu")) { e.preventDefault(); setMenu(false); } }); // (Esc must not also Stop)
     }
     if (cfg.pasteImageButton !== false) {
       els.paste = doc.createElement("button");

@@ -140,11 +140,16 @@ test("pages: Web Chat fallbacks for every CDN build, then wccompat.js, on index.
     assert.ok(pinned > 0 && pinned < fall && fall < compat, page + ": 4.18.0 -> wcfallback.js -> wccompat");
     assert.ok(latest > 0 && latest < unp && unp < jsd, "wcfallback.js: latest -> unpkg 4.18.1 -> jsDelivr 4.18.0");
     assert.ok(compat < at("</head>"), page + ": wccompat.js in <head>, before any page script");
-    assert.equal(fb.split("window.WebChat || document.write(").length - 1, 3, "three fallbacks, each only if the previous failed");
+    const last = fat("unpkg.com/botframework-webchat@4.19.2/dist/webchat.js");
+    assert.ok(jsd < last, "wcfallback.js: unpkg 4.19.2 is the LAST resort, after every 4.18 build (2026-12-14)");
+    assert.equal(fb.split("window.WebChat || document.write(").length - 1, 4, "four fallbacks, each only if the previous failed");
     assert.equal(at("document.write("), -1, page + ": no inline fallback left (CSP blocks inline scripts)");
     // dead or unsafe URLs must not come back (in a src)
     for (const bad of ['src="https://cdn.botframework.com/botframework-webchat/4.19.2/', 'src="https://cdn.botframework.com/botframework-webchat/4.18.1/',
-      'src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.1', 'botframework-webchat@4.19']) { assert.equal(at(bad), -1, page + ": " + bad); assert.equal(fb.indexOf(bad), -1, "wcfallback.js: " + bad); }
+      'src="https://cdn.jsdelivr.net/npm/botframework-webchat@4.18.1', 'botframework-webchat@4.19']) { assert.equal(at(bad), -1, page + ": " + bad); }
+    // the only 4.19 build allowed anywhere is the tested unpkg 4.19.2 last resort
+    assert.deepEqual(fb.match(/[^"' ]*botframework-webchat@4\.19[^"' ]*/g), ["https://unpkg.com/botframework-webchat@4.19.2/dist/webchat.js"], "wcfallback.js: only unpkg 4.19.2");
+    for (const bad of ['cdn.botframework.com/botframework-webchat/4.19', 'cdn.jsdelivr.net/npm/botframework-webchat@4.18.1']) assert.equal(fb.indexOf(bad), -1, "wcfallback.js: " + bad);
   }
 });
 

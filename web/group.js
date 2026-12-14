@@ -63,6 +63,12 @@
     return null;
   }
   function jget(k, d) { try { return JSON.parse(ls(k) || "null") || d; } catch (e) { return d; } }
+  var saidOutage = "";
+  function outageNote() {
+    var O = root.AgentOutage;
+    if (!O) return;
+    O.check(base, cfg).then(function (who) { if (!who) return; saidOutage = O.text[who]; say(saidOutage); });
+  }
   function say(t) { $("gnotice").textContent = t || ""; $("gnotice").hidden = !t; }
   function uuid() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2); }
   function post(path, agentId, body, keepalive) {
@@ -160,6 +166,8 @@
             localTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, from: { id: m.userId, name: m.name } }).subscribe();
         }
         if (s === 4 || s === 5) setState(m, "⚠ disconnected");
+        if (s === 4) outageNote(); // 2026-12-14: who is down? (web/outage.js) - your internet / Worker / Microsoft
+        if (s === 2 && saidOutage && $("gnotice").textContent === saidOutage) { saidOutage = ""; say(""); }
       });
       dl.activity$.subscribe(function (a) { onActivity(m, a); });
       var d = dark();

@@ -170,7 +170,8 @@
       ".webchat__activity-status[data-aw-time]{cursor:help}";
     (doc.head || doc.documentElement).appendChild(css);
     var target = doc.getElementById("app") || doc.body;
-    if (root.MutationObserver) new MutationObserver(later).observe(target, { childList: true, subtree: true, characterData: true });
+    if (root.AgentDom && root.AgentDom.watch) root.AgentDom.watch(later, { text: true }); // one shared observer (domwatch.js)
+    else if (root.MutationObserver) new MutationObserver(later).observe(target, { childList: true, subtree: true, characterData: true });
     setInterval(scan, 30000);
     // touch screens have no hover: a tap shows the time for 3 s
     doc.addEventListener("click", function (e) {

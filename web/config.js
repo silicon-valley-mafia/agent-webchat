@@ -24,6 +24,8 @@ window.AGENT_WEBCHAT_CONFIG = {
   pasteImageButton: true,     // web/phone.js #189: 📋 Paste image button on phones (reads an image from the clipboard); false = hidden
   peopleButton: true,         // web/peoplelink.js #191: 👥 People button (owner code only) -> people.html: add / edit / remove users
   adminLink: true,            // app.js (2026-12-13): "(admin)" next to your name links to admin.html (new tab) for admin codes; false = plain text
+  domWatch: true,             // web/domwatch.js (gaAA01 2.4): one shared page watcher instead of seven; false = each module watches on its own (old way)
+  dialogFocus: true,          // web/dialogs.js (gaAA01 2.4): panels get aria-modal, Tab stays inside, focus returns on close; false = off
   alwaysSendButton: true,     // web/sendbutton.js - a Send button on every device, also when the microphone takes its place (#150)
   expandedRecentReplies: 3,   // the latest N agent replies are shown in full; older long ones are collapsed
   escapeAngleBrackets: true,  // show "<id>"-style text in replies instead of letting it vanish

@@ -56,7 +56,8 @@
   if (doc && doc.addEventListener && cfg.mobileEnterNewline !== false) {
     doc.addEventListener("keydown", onKey, true);
     doc.addEventListener("keypress", onKey, true);
-    if (typeof root.MutationObserver === "function") {
+    if (root.AgentDom && root.AgentDom.watch) { root.AgentDom.watch(function () { api.hint(); }); api.hint(); } // one shared observer (domwatch.js)
+    else if (typeof root.MutationObserver === "function") {
       var mo = new root.MutationObserver(function () { api.hint(); });
       var start = function () { if (doc.body) { mo.observe(doc.body, { childList: true, subtree: true }); api.hint(); } };
       if (doc.body) start(); else doc.addEventListener("DOMContentLoaded", start);

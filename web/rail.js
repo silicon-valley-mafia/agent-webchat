@@ -339,6 +339,7 @@
     head.appendChild(xb);
     els.aside.appendChild(head);
     els.list = el("div", "raillist");
+    els.list.setAttribute("data-aw-quiet", ""); // domwatch.js: the list repainting wakes nobody
     els.aside.appendChild(els.list);
     var foot = el("div", "railfoot muted", "Open chats stay connected while you look at another one (max " + MAX_LIVE + "). Alt+↑/↓ to switch.");
     if (cfg.otherDevices !== false) {
@@ -403,9 +404,48 @@
 
   var paintTimer = null;
   function schedulePaint() { clearTimeout(paintTimer); paintTimer = setTimeout(paint, 80); }
+  // agent review gaAA01 2.4 (2026-12-14): the list was rebuilt every 2 s while a chat worked, which threw keyboard
+  // focus out of the sidebar. paint() now builds into a spare box and only swaps it in when something changed
+  // (text, classes or the chat / record a row acts on); after a swap the focused row (or its button) gets focus back.
+  var paintSig = null, railSeq = 0;
+  function sigOf(o) { try { return JSON.stringify(o); } catch (e) { return String(Math.random()); } }
+  function liveTag(s) { if (!s.__railTag) s.__railTag = ++railSeq; return s.__railTag; }
+  function focusSpot(list) {
+    var a = doc.activeElement;
+    if (!a || a === list || !list.contains(a) || !a.closest) return null;
+    var r = a.closest("[data-key]");
+    if (!r) return null;
+    var inner = r === a ? -1 : Array.prototype.indexOf.call(r.querySelectorAll("button, input, select, a, [tabindex]"), a);
+    return { key: r.getAttribute("data-key"), inner: inner };
+  }
+  function refocus(list, spot) {
+    if (!spot) return;
+    var rows = list.querySelectorAll("[data-key]");
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].getAttribute("data-key") !== spot.key) continue;
+      var t = spot.inner < 0 ? rows[i] : rows[i].querySelectorAll("button, input, select, a, [tabindex]")[spot.inner] || rows[i];
+      try { t.focus({ preventScroll: true }); } catch (e) { try { t.focus(); } catch (e2) {} }
+      return;
+    }
+  }
   function paint() {
     if (!els.list) return;
     if (editing) { schedulePaint(); return; } // #196: never wipe the name being typed
+    var real = els.list, fresh = el("div", real.className), sig = [];
+    paintSig = sig;
+    els.list = fresh;
+    try { paintInto(); } finally { els.list = real; paintSig = null; }
+    var key = fresh.innerHTML + "\u0000" + sig.join("\u0001");
+    // nothing changed (and nobody edited the rows in place, e.g. a cancelled rename): keep the rows and the focus
+    if (real.__awKey === key && real.__awHtml === real.innerHTML) return;
+    var spot = focusSpot(real);
+    while (real.firstChild) real.removeChild(real.firstChild);
+    while (fresh.firstChild) real.appendChild(fresh.firstChild);
+    real.__awKey = key;
+    real.__awHtml = real.innerHTML;
+    refocus(real, spot);
+  }
+  function paintInto() {
     var list = agents();
     if (list.length > 1) {
       var want = list.map(function (a) { return a.id; }).join("|");
@@ -421,7 +461,6 @@
     var c = cur();
     var m = meta();
     var sec = sections(liveList().map(info), jget(K.recent, []), c && c.conversationId);
-    els.list.innerHTML = "";
     if (sec.live.length) els.list.appendChild(el("div", "railsec", "Open in this tab"));
     sec.live.forEach(function (x) { els.list.appendChild(row(x.s.conversationId, m, { live: x.s, current: x.s === c, working: x.working, unread: x.s.__rail ? x.s.__rail.unread : 0, at: x.lastAt })); });
     var on = otherIsOn(), oth = [];
@@ -445,6 +484,7 @@
       var g = groups[n], closed = !!(P() && P().isCollapsed && P().isCollapsed(n)), count = g.recent.length + g.other.length;
       var h = el("button", "railsec railgroup", (closed ? "\u25b8 " : "\u25be ") + "\ud83d\udcc1 " + n + " (" + count + ")");
       h.type = "button";
+      h.setAttribute("data-key", "g:" + n);
       h.setAttribute("aria-expanded", closed ? "false" : "true");
       h.title = (closed ? "Show" : "Hide") + " the chats in this group (follows your access code)";
       h.addEventListener("click", function () { if (P() && P().toggleGroup) P().toggleGroup(n); schedulePaint(); });
@@ -467,6 +507,8 @@
     var b = el("div", "railrow" + (o.current ? " current" : "") + (o.live ? " live" : ""));
     b.setAttribute("role", "button");
     b.tabIndex = 0;
+    b.setAttribute("data-key", "c:" + id);
+    if (paintSig) paintSig.push(id + "|" + (o.live ? liveTag(o.live) : "") + "|" + (o.recent ? sigOf(o.recent) : ""));
     var badge = el("span", "railbadge", initials(ag));
     if (ag && ag.name) badge.title = ag.name;
     b.appendChild(badge);
@@ -503,6 +545,8 @@
     var b = el("div", "railrow other");
     b.setAttribute("role", "button");
     b.tabIndex = 0;
+    b.setAttribute("data-key", "o:" + (it.path || ""));
+    if (paintSig) paintSig.push("o|" + sigOf(it));
     var badge = el("span", "railbadge", initials(ag));
     if (ag && ag.name) badge.title = ag.name;
     b.appendChild(badge);

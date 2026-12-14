@@ -164,17 +164,23 @@
     var chatOpen = !!(doc.getElementById("chatwrap") && !doc.getElementById("chatwrap").hidden);
     if (!live || !chatOpen) { if (chip) chip.hidden = true; return; }
     if (!chip) {
-      chip = el("div", { id: "pinchip", role: "status" });
+      chip = el("div", { id: "pinchip", role: "status", "data-aw-quiet": "" });
       chip.addEventListener("click", function (e) { if (e.target === chip || e.target.tagName === "SPAN") openPanel(); });
       var anchor = doc.getElementById("queued");
       if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(chip, anchor);
       else doc.body.appendChild(chip);
     }
-    chip.innerHTML = "";
-    chip.appendChild(el("span", null, "📌 Pinned text goes with " + (p.mode === "every" ? "every message" : "your next message")));
-    var x = el("button", { type: "button", title: "Switch off", "aria-label": "Switch pinned text off" }, "✕");
-    x.addEventListener("click", function (e) { e.stopPropagation(); p.on = false; api.set(a, p); });
-    chip.appendChild(x);
+    // agent review gaAA01 2.4 (2026-12-14): rebuilt only when the wording changes (it was every 1.5 s, which re-read
+    // the role=status chip and dropped focus from its ✕); ✕ reads the current agent and text when clicked.
+    var words = "📌 Pinned text goes with " + (p.mode === "every" ? "every message" : "your next message");
+    if (chip.getAttribute("data-words") !== words || !chip.querySelector("button")) {
+      chip.innerHTML = "";
+      chip.appendChild(el("span", null, words));
+      var x = el("button", { type: "button", title: "Switch off", "aria-label": "Switch pinned text off" }, "✕");
+      x.addEventListener("click", function (e) { e.stopPropagation(); var a2 = api.agentOf(""), q = api.get(a2); q.on = false; api.set(a2, q); });
+      chip.appendChild(x);
+      chip.setAttribute("data-words", words);
+    }
     chip.hidden = false;
   }
   api.paint = paint;

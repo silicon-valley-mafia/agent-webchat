@@ -44,6 +44,9 @@ jobs:
       - name: Install Playwright (Chromium)
         run: |
           npm i --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1 >/dev/null
+          # 2026-12-14: packages.microsoft.com answered 403 to GitHub runners and broke --with-deps (apt update failed).
+          # Nothing here needs Microsoft's apt repo: if the update fails, switch off only that source and try again.
+          sudo apt-get update -qq >/dev/null 2>&1 || { echo "::warning::apt update failed - switching off the packages.microsoft.com source and retrying"; sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -0r sudo rm -f; sudo apt-get update -qq; }
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
       # people.json is written with the webchat ops App (the one the Worker uses for the People page), else PEOPLE_WRITE_TOKEN
       - name: Token for the config repo (ops App)

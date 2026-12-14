@@ -138,12 +138,14 @@
   /** POST /agents once per access code. A failure (old Worker, 404) leaves everything as before. */
   function load(code) {
     if (!code) return Promise.resolve(null);
-    if (st.loading && st.code === code) return st.loading;
+    // agent review (gaAA01): a failed load was cached for the page's lifetime; now it is tried again after 30 s
+    if (st.loading && st.code === code && !(st.failedAt && Date.now() - st.failedAt > 30000)) return st.loading;
     st.code = code;
+    st.failedAt = 0;
     st.loading = origFetch.call(root, base + "/agents", { method: "POST", headers: { "X-Access-Code": code } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (j) {
-        if (!j || !Array.isArray(j.agents) || !j.agents.length) { st.enabled = false; return null; }
+        if (!j || !Array.isArray(j.agents) || !j.agents.length) { st.enabled = false; st.failedAt = Date.now(); return null; }
         st.agents = j.agents;
         st.nums = j.nums || {}; // TODO #20: folder number per agent (History filter)
         st.ids = j.agents.map(function (a) { return a.id; });
@@ -154,7 +156,7 @@
         paintPicker();
         return j;
       })
-      .catch(function () { st.enabled = false; return null; });
+      .catch(function () { st.enabled = false; st.failedAt = Date.now(); return null; });
     return st.loading;
   }
 
@@ -295,7 +297,7 @@
       def: defaultOf(p, st.ids),
     };
     mg = el("div", "", { id: "agentmanage", role: "dialog", "aria-label": "Manage agents" });
-    mg.addEventListener("keydown", function (e) { if (e.key === "Escape") closeManage(); });
+    mg.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.preventDefault(); closeManage(); } }); // (Esc must not also Stop)
     function draw() {
       mg.innerHTML = "";
       mg.appendChild(el("strong", "\u2699 Manage agents"));

@@ -171,8 +171,14 @@
   work.parentNode.insertBefore(btn, work.nextSibling);
   var paint = function () { btn.hidden = work.hidden || !!cur().st.stopped; };
   if (root.MutationObserver) new root.MutationObserver(paint).observe(work, { attributes: true, attributeFilter: ["hidden"] });
-  doc.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && !btn.hidden && !e.defaultPrevented) { e.preventDefault(); doStop(); paint(); }
+  // Agent review (gaAA01 front-end lows, 2026-12-14): Esc closing a dialog also stopped the response. Listen on the
+  // WINDOW (runs after every document / element handler, so their preventDefault is seen) and never while a dialog
+  // is open.
+  var dialogOpen = function () {
+    try { return !!doc.querySelector("dialog[open], [role='dialog']:not([hidden]), [aria-modal='true']:not([hidden])"); } catch (e) { return false; }
+  };
+  (root.addEventListener ? root : doc).addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !btn.hidden && !e.defaultPrevented && !dialogOpen()) { e.preventDefault(); doStop(); paint(); }
   });
   btn.addEventListener("click", paint);
 })(typeof window !== "undefined" ? window : globalThis);

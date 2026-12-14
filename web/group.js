@@ -285,7 +285,7 @@
   $("gdown").addEventListener("click", download);
   $("gto").addEventListener("change", function () { st.to = $("gto").value; });
   $("gsend").addEventListener("click", send);
-  $("gtext").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  $("gtext").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } // 229 = Safari IME });
   root.addEventListener("pagehide", function () { if (st.group) st.group.members.forEach(function (m) { saveLog(m, true); }); });
   api.state = function () {
     var g = st.group;

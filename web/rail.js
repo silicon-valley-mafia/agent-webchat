@@ -380,7 +380,7 @@
       setOpen(false);
     }, true);
     doc.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && narrow() && doc.documentElement.getAttribute("data-rail") === "open") setOpen(false);
+      if (e.key === "Escape" && narrow() && doc.documentElement.getAttribute("data-rail") === "open") { e.preventDefault(); setOpen(false); } // (Esc must not also Stop)
     });
 
     var forget = doc.getElementById("forget");

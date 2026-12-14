@@ -208,7 +208,30 @@ export function normalizeConfig(raw) {
   if (Number.isInteger(v6) && v6 >= 16 && v6 <= 128) out.ipv6Prefix = v6;
   // W15 (owner yes 2026-12-14): auto-reconnect of a dropped chat; global switch (admin page), per person above.
   if (raw && typeof raw.autoReconnect === "boolean") out.autoReconnect = raw.autoReconnect;
+  // 2026-12-14: add-on download sites (Mermaid / KaTeX) in the order the admin page set; absent = Worker var ADDON_CDNS
+  const ac = cleanAddonCdns(raw && raw.addonCdns);
+  if (ac) out.addonCdns = ac;
   return out;
+}
+
+/** 2026-12-14: the download sites web/gfm.js may use for Mermaid / KaTeX (same files, same SRI hash on both). */
+export const ADDON_CDN_KEYS = ["jsdelivr", "unpkg"];
+export function cleanAddonCdns(v) {
+  const list = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : null;
+  if (!list) return null;
+  const out = [];
+  for (const x of list) {
+    const k = String(x || "").trim().toLowerCase();
+    if (ADDON_CDN_KEYS.includes(k) && !out.includes(k)) out.push(k);
+  }
+  return out.length ? out : null;
+}
+export function envAddonCdns(env) {
+  return cleanAddonCdns(env && env.ADDON_CDNS) || ADDON_CDN_KEYS.slice();
+}
+/** people.json addonCdns (admin page) > Worker var ADDON_CDNS > jsDelivr then unpkg. Never empty. */
+export function addonCdnsFor(env, cfgData) {
+  return cleanAddonCdns(cfgData && cfgData.addonCdns) || envAddonCdns(env);
 }
 
 /**

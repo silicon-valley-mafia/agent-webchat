@@ -116,3 +116,4 @@ import "./rev1g.test.js"; // W5: signed upload ticket + per-person default cap (
 import "./rev1h.test.js"; // W5b: upload cap changeable on the admin page (owner, one-click off)
 import "./rev1i.test.js"; // W6: wrong-code guard on every route, IPv6 per prefix, both configurable
 import "./rev1j.test.js"; // W15: auto-reconnect through /resume + kill switch (global / per person)
+import "./rev1k.test.js"; // 2026-12-14: add-on download sites (jsDelivr / unpkg) + admin order + CSP for KaTeX CSS/fonts

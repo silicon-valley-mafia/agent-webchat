@@ -957,6 +957,8 @@
       activityMiddleware: activityMiddleware(holder)
     };
     holder.s = s;
+    // 2026-12-14: add-on download site order from the admin page (web/gfm.js; bad / missing = jsDelivr then unpkg)
+    if (window.AgentGfm && window.AgentGfm.setCdns && Array.isArray(t.addonCdns)) window.AgentGfm.setCdns(t.addonCdns);
     CODES.set(s, code); // W11
 
     s.subs.push(directLine.connectionStatus$.subscribe({

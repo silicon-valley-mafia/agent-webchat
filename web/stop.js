@@ -16,24 +16,35 @@
 
   /** Pure state machine, exported for tests. */
   function createState() {
-    return { lastUserId: "", stopped: null, hidden: {}, stoppedIds: {} };
+    return { lastUserId: "", stopped: null, hidden: {}, stoppedIds: {}, awaitingEcho: false };
   }
   function isBot(a) { return !!(a && a.from && a.from.role === "bot"); }
   function isUser(a) { return !!(a && a.from && a.from.role === "user"); }
   /** Every incoming activity passes through here (store middleware). */
   function onIncoming(st, a) {
     if (!a) return;
-    if (a.type === "message" && isUser(a) && a.id) { st.lastUserId = a.id; st.stopped = null; return; }
+    if (a.type === "message" && isUser(a) && a.id) {
+      st.lastUserId = a.id;
+      // Agent review (b), 2026-12-14: Stop pressed after Send but before the echo used to be undone by the echo
+      // itself (stopped = null), so that turn's replies showed anyway. Bind the Stop to the echoed message instead.
+      if (st.awaitingEcho) {
+        st.awaitingEcho = false;
+        if (st.stopped && st.stopped.pendingEcho) { st.stopped.userId = a.id; st.stopped.pendingEcho = false; st.stoppedIds[a.id] = true; return; }
+      }
+      st.stopped = null;
+      return;
+    }
     if (a.type !== "message" || !isBot(a) || !a.id) return;
     if ((a.replyToId && st.stoppedIds[a.replyToId]) || st.stopped) st.hidden[a.id] = true;
   }
-  function onUserSend(st) { st.stopped = null; }
+  function onUserSend(st) { st.stopped = null; st.awaitingEcho = true; }
   function stop(st) {
+    if (st.awaitingEcho) { st.stopped = { userId: "", at: Date.now(), pendingEcho: true }; return st.stopped; } // (b)
     st.stopped = { userId: st.lastUserId, at: Date.now() };
     if (st.lastUserId) st.stoppedIds[st.lastUserId] = true;
     return st.stopped;
   }
-  function unhide(st) { st.hidden = {}; st.stoppedIds = {}; st.stopped = null; }
+  function unhide(st) { st.hidden = {}; st.stoppedIds = {}; st.stopped = null; } // awaitingEcho kept: the echo still comes
   function shouldHide(st, a) { return !!(a && a.id && st.hidden[a.id]); }
 
   /** Web Chat style options: keep the page's bubble width on 4.19+ (bubbleMaxWidth is deprecated there). */

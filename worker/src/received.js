@@ -183,11 +183,23 @@ async function putB64(env, repo, token, path, b64, message, budget) {
   return { error: "github_conflict" };
 }
 
+/** Agent review (c), 2026-12-14: is this path already in the repo? HEAD only (no body); any doubt = false. */
+async function alreadySaved(env, repo, token, path, budget) {
+  if (budget.left <= 1) return false; // keep room for the PUT
+  budget.left--;
+  try {
+    const r = await fetch(contentsUrl(env, path, repo), { method: "HEAD", headers: ghHeaders(env, null, token) });
+    return r.status === 200;
+  } catch (e) {
+    return false;
+  }
+}
+
 /** Subrequests one message needs in the worst case (download + PUT per file, + one-time pool size reads). */
 export function budgetNeed(env, msg, state) {
   const n = Math.min(MAX_FILES_PER_MESSAGE, (msg.attachments || []).filter(savable).length);
   if (!n) return 0;
-  return 2 * n + (state.picked || !poolOn(env) ? 0 : artifactPool(env).length);
+  return (state.probe ? 3 : 2) * n + (state.picked || !poolOn(env) ? 0 : artifactPool(env).length); // probe = + HEAD
 }
 
 /**
@@ -249,6 +261,21 @@ export async function saveAgentFiles(env, msg, index, folder, label, budget, sta
       bytes = await readCapped(res, max);
       if (!bytes) { infos[k] = { notSaved: "file is over the " + fmtMB(max) + " limit for agent files (agentFilesMaxMB)", tooBig: true }; continue; }
     }
+    const name = String(index).padStart(4, "0") + "-" + (k + 1) + "-" + safeFileName(att.name || "file");
+    const path = "webchat-received/" + folder.replace(/^logs\//, "") + "/" + name;
+    // Agent review (c), 2026-12-14: a message whose files add up to more than `max` was deferred FOREVER - every
+    // /log call restarted at file 1, encoded it again (PUT 422 = already saved) and ran out of room at file 2.
+    // The first agent message of a call is the only one an earlier call can have left half-saved (state.probe):
+    // a cheap HEAD per file first; already saved = no encode, no PUT, no CPU allowance used.
+    if (state.probe) {
+      if (!state.picked && poolOn(env)) budget.left -= artifactPool(env).length; // first pick may read repo sizes
+      state.picked = true;
+      const p0 = await pickArtifactRepo(env, bytes.length);
+      if (!p0.error && (await alreadySaved(env, p0.repo, token, path, budget))) {
+        infos[k] = { saved: { repo: p0.repo, path, bytes: bytes.length, sha256: await sha256Hex(bytes) } };
+        continue;
+      }
+    }
     // CPU: encode at most `max` bytes per /log call; a file that doesn't fit waits for the next call
     if (bytes.length > state.encodedLeft && state.encodedLeft < max) return { defer: true };
     state.encodedLeft -= bytes.length;
@@ -256,8 +283,6 @@ export async function saveAgentFiles(env, msg, index, folder, label, budget, sta
     state.picked = true;
     const pick = await pickArtifactRepo(env, bytes.length);
     if (pick.error) { infos[k] = { notSaved: "artifacts pool: " + pick.error }; continue; }
-    const name = String(index).padStart(4, "0") + "-" + (k + 1) + "-" + safeFileName(att.name || "file");
-    const path = "webchat-received/" + folder.replace(/^logs\//, "") + "/" + name;
     const sha256 = await sha256Hex(bytes);
     const r = await putB64(env, pick.repo, token, path, toBase64(bytes), label + " #" + index + " file " + (k + 1), budget);
     if (r.error === "budget") return { defer: true };

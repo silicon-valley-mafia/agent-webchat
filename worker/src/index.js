@@ -683,6 +683,7 @@ async function handleLog(env, origin, person, body) {
   for (let i = since; i < msgs.length; i++) {
     let infos;
     if (!isUser(msgs[i])) {
+      files.probe = i === since; // agent review (c): the message an earlier call may have deferred half-way
       const need = budgetNeed(env, msgs[i], files);
       if (need && budget.left < need + 1) break; // + the message file itself; next /log call continues here
       if (need) {

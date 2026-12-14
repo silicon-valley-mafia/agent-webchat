@@ -47,7 +47,8 @@
     origin_not_allowed: "This page's origin is not allowed by the token service.",
     server_not_configured: "Token service is missing its secrets.",
     directline_error: "The agent's Direct Line service rejected the request (check the secret / region).",
-    directline_unreachable: "Could not reach Direct Line.",
+    directline_unreachable: "Microsoft's chat service (Direct Line) is not answering right now - this is on Microsoft's side, not your internet or this page. Try again in a few minutes.",
+    directline_down: "Microsoft's chat service (Direct Line) is having trouble right now (it answered with an error) - this is on Microsoft's side, not you. Try again in a few minutes.",
     conversation_expired: "That conversation has expired on Microsoft's side. You can still view or download its transcript.",
     conversation_idle_expired: "That chat ended after being idle too long (#195). History still has it - History \u2192 Continue starts a new chat with its text.",
     logging_disabled: "Transcript logging is not enabled on the Worker (LOG_REPO_TOKEN not set).",
@@ -70,7 +71,8 @@
     return fetch(base + path, { method: "POST", headers: headers, body: body ? JSON.stringify(body) : undefined })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
-          if (!r.ok) throw fail(j.error, r.status);
+          // 2026-12-14: a 5xx / 429 from Microsoft is THEIR outage, not a wrong secret - say so in plain words
+          if (!r.ok) throw fail(j.error === "directline_error" && (j.status >= 500 || j.status === 429) ? "directline_down" : j.error, r.status);
           return j;
         });
       });

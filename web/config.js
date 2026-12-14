@@ -54,6 +54,8 @@ window.AGENT_WEBCHAT_CONFIG = {
   storageNotice: true,        // web/storage.js - owner/admin: warn when every artifacts repo is nearly full (TODO #70)
   draftAutosave: true,        // web/extras.js - unsent text kept per conversation in this browser, put back after a reload
   reconnectBanner: true,      // web/extras.js - "connection lost - reconnecting" / "failed - Reload" / "offline" line
+  outageCheck: true,          // web/extras.js - on a lost/failed connection, check who is down (your internet / Worker / Microsoft) and say so
+  // directLineDomain: "https://europe.directline.botframework.com", // only if the Worker uses a regional DIRECTLINE_DOMAIN
   versionStamp: true,         // web/extras.js - "build abc1234 · 29 Nov 11:27" in the header (pages.yml writes it)
   versionCheck: true,         // web/extras.js - one GitHub request per load: offer "New version - reload" when outdated
   thinkingLog: true,          // web/thinking.js - also write each reply's reasoning to the chat's log folder (thinking/)

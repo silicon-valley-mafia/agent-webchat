@@ -78,7 +78,11 @@
   api.command = function (p) {
     var n = api.next(p);
     if (!n) return "";
-    return p.plan ? "run plan " + p.plan : "run task " + n.id;
+    // agent review (gaAA01): the button sends this AS THE USER, and the ids come from the agent's reply - only plain
+    // ids (no spaces, no new lines, no instructions); anything else = no button.
+    var ok = function (v) { return /^[A-Za-z0-9._:-]{1,60}$/.test(String(v)); };
+    if (p.plan) return ok(p.plan) ? "run plan " + p.plan : "";
+    return ok(n.id) ? "run task " + n.id : "";
   };
 
   root.AgentPlan = api;

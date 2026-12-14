@@ -102,7 +102,14 @@
           root.render(createElement(FluentThemeProvider, { variant }, createElement(W.ReactWebChat, props)));
         }
       });
-      for (const f of ["files.js", "ui.js", "skins.js", "markdown.js", "sessions.js", "queue.js", "app.js"]) await load("../" + f);
+      // agent review (gaAA01): the old short list missed replies.js and ~35 more, so app.js stopped at load. Same list
+      // and order as web/index.html (worker/test/rev1f.test.js keeps the two in step).
+      const PAGE_SCRIPTS = ["wccompat.js", "groupbtn.js", "extras.js", "files.js", "ui.js", "skins.js", "skins2.js", "skins3.js", "skins4.js",
+        "skins-a11y.js", "looks.js", "markdown.js", "gfm.js", "prefs.js", "sessions.js", "queue.js", "voice.js", "agents.js", "turns.js",
+        "stop.js", "timestamps.js", "rail.js", "idle.js", "replies.js", "role.js", "insert.js", "route.js", "pin.js", "header.js",
+        "copyprompt.js", "starters.js", "planboard.js", "historyfilter.js", "save.js", "verify.js", "peoplelink.js", "feedback.js",
+        "thinking.js", "thinkpref.js", "storage.js", "received.js", "mobileenter.js", "sendbutton.js", "phone.js", "app.js", "reconnect.js"];
+      for (const f of PAGE_SCRIPTS) await load("../" + f);
     } catch (e) {
       console.error(e);
       status.textContent = "Preview v2 couldn't load the Fluent theme (" + e.message + "). Use the current page: ../";

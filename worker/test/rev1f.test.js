@@ -17,7 +17,7 @@ test("every file this batch touched still parses", () => {
   }
   const html = read("templates/v2-fluent-copilot/index.html");
   const mod = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
-  assert.doesNotThrow(() => new vm.SourceTextModule ? null : new Function("return async function(){" + mod.replace(/await import\(/g, "(") + "}"), "template module body");
+  assert.doesNotThrow(() => new Function("return (async function () {\n" + mod + "\n})"), "template module body parses");
 });
 
 test("Resend: route line + session header stripped in ANY order (no doubled [route:])", () => {

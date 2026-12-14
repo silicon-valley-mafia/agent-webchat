@@ -28,6 +28,9 @@ on:
         type: choice
         options: ["none", "fail"]
         default: "none"
+      as_schedule:
+        description: "Run as the schedule would (cleanup check only; action/minutes ignored). Used by the github-mcp Worker's schedule watch when GitHub misses a slot"
+        default: "false"
   schedule:
     - cron: "17,47 * * * *"
 
@@ -53,7 +56,8 @@ jobs:
       - name: Decide
         id: d
         env:
-          EVENT: ${{ github.event_name }}
+          # 2026-12-14: GitHub's schedule skipped this for hours; the github-mcp schedule watch starts it with as_schedule=true
+          EVENT: ${{ inputs.as_schedule == 'true' && 'schedule' || github.event_name }}
           ACTION: ${{ inputs.action }}
           MINUTES: ${{ inputs.minutes }}
         run: |

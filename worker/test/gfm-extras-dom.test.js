@@ -206,3 +206,6 @@ test("maths: math: false / mathDollar: false", () => {
   assert.equal(nd.para.children[0].data, "so $y_1$ and $5 or $10.", "reply text left alone");
   assert.equal(nd.calls.katex.length, 2, "explicit placeholders still render");
 });
+
+// 2026-12-14: shared with rev1k.test.js (add-on download-site fallback)
+export { page, tick };

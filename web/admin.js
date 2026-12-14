@@ -531,6 +531,32 @@
     f.appendChild(bar);
     return f;
   }
+  // 2026-12-14 (Deepesh: backups for every outside site, set here): where the page fetches the diagram (Mermaid) and
+  // maths (KaTeX) add-ons. Both sites serve the same files; the browser checks each file's fingerprint (SRI), so a
+  // changed file never runs. If the first site fails, the page uses the next one by itself.
+  var CDN_NAMES = { jsdelivr: "jsDelivr", unpkg: "unpkg" };
+  function addonCdnCard(s, isOwnerCode) {
+    var f = el("fieldset"); f.appendChild(el("legend", "Add-on download sites (diagrams, maths)"));
+    var names = function (a) { return (a || []).map(function (k) { return CDN_NAMES[k] || k; }).join(" \u2192 "); };
+    var now = s.addonCdns ? names(s.addonCdns) : names(s.envAddonCdns || ["jsdelivr", "unpkg"]) + " (Worker default)";
+    f.appendChild(el("p", "Now: " + now + ". The page tries them in this order; a site that is down or serves a changed file is skipped. Applies to chats started about a minute after saving.", "muted"));
+    var bar = el("div", null, "bar");
+    function btn(text, order, title) {
+      var b = el("button", text); b.type = "button"; b.disabled = !isOwnerCode; if (title) b.title = title;
+      b.addEventListener("click", function () {
+        b.disabled = true;
+        call({ op: "setAddonCdns", order: order }).then(function (r) { b.disabled = false; if (r.error) say(api.why(r), "bad"); else { say("Saved - new chats use it within about a minute.", "good"); load(); } });
+      });
+      bar.appendChild(b);
+    }
+    btn("jsDelivr \u2192 unpkg", ["jsdelivr", "unpkg"]);
+    btn("unpkg \u2192 jsDelivr", ["unpkg", "jsdelivr"]);
+    btn("Only jsDelivr", ["jsdelivr"], "Emergency: never use unpkg");
+    btn("Only unpkg", ["unpkg"], "Emergency: never use jsDelivr");
+    btn("\u21a9 Worker default", null);
+    f.appendChild(bar);
+    return f;
+  }
   // W5 (owner 2026-12-14): upload size cap for people without their own, changeable here (and switched off in one
   // click in an emergency). Admin codes are never capped. Files over 100 MB are split into parts, never Git LFS.
   function uploadCapCard(s, isOwnerCode) {
@@ -635,6 +661,7 @@
     sh.appendChild(uploadCapCard(s, isOwnerCode));
     sh.appendChild(codeGuardCard(s, isOwnerCode)); // W6
     sh.appendChild(reconnectCard(s, isOwnerCode)); // W15
+    sh.appendChild(addonCdnCard(s, isOwnerCode)); // 2026-12-14 backups
     sh.appendChild(reposCard(s, isOwnerCode, ta));
     sh.appendChild(historyCard(isOwnerCode));
     $("rawload").disabled = !isOwnerCode;

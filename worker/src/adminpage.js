@@ -37,7 +37,7 @@
  * else the config token), one commit each, re-applied on a parallel change.
  */
 import { identify, rateLimited, json, people as secretPeople, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
-import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS, envUploadDefaultMB, envAutoReconnect, reconnectDelays } from "./config.js";
+import { configOn, normalizeConfig, _resetConfigCache, COLOR_RE, normHeader, REPO_RE, AGENT_COLOR_KEYS, envUploadDefaultMB, envAutoReconnect, reconnectDelays, cleanAddonCdns, envAddonCdns } from "./config.js";
 import { normRoot } from "./repofile.js";
 import { readPeopleFile, writePeopleFile, retryPause, peopleHistory } from "./peopleadmin.js";
 import { ghHeaders, envWrongCodePerMin, envIpv6Prefix } from "./index.js";
@@ -193,6 +193,13 @@ export function applyAdminChange(raw0, ch) {
     const n = typeof ch.mb === "number" ? ch.mb : /^\s*\d+\s*$/.test(String(ch.mb)) ? parseInt(ch.mb, 10) : NaN;
     if (!Number.isInteger(n) || n < 0 || n > 100000) return { error: "bad_mb" };
     raw.uploadDefaultMB = n;
+    return { raw };
+  }
+  if (ch.op === "setAddonCdns") { // 2026-12-14: Mermaid / KaTeX download-site order; null = Worker default
+    if (ch.order === null || ch.order === undefined || ch.order === "") { delete raw.addonCdns; return { raw }; }
+    const order = cleanAddonCdns(ch.order);
+    if (!order || !Array.isArray(ch.order) || order.length !== ch.order.length) return { error: "bad_order" };
+    raw.addonCdns = order;
     return { raw };
   }
   if (ch.op === "setCodeGuard") { // W6: wrong-code guard (per minute, 0 = off) and IPv6 grouping; null = Worker default
@@ -442,7 +449,8 @@ export function adminView(raw, env, registry) {
     uploadDefaultMB: Number.isInteger(r.uploadDefaultMB) ? r.uploadDefaultMB : null, envUploadDefaultMB: envUploadDefaultMB(env), // W5
     wrongCodePerMin: Number.isInteger(r.wrongCodePerMin) ? r.wrongCodePerMin : null, envWrongCodePerMin: envWrongCodePerMin(env), // W6
     ipv6Prefix: Number.isInteger(r.ipv6Prefix) ? r.ipv6Prefix : null, envIpv6Prefix: envIpv6Prefix(env),
-    autoReconnect: typeof r.autoReconnect === "boolean" ? r.autoReconnect : null, envAutoReconnect: envAutoReconnect(env), reconnectDelays: reconnectDelays(env) }; // W15
+    autoReconnect: typeof r.autoReconnect === "boolean" ? r.autoReconnect : null, envAutoReconnect: envAutoReconnect(env), reconnectDelays: reconnectDelays(env), // W15
+    addonCdns: Array.isArray(r.addonCdns) ? r.addonCdns : null, envAddonCdns: envAddonCdns(env) }; // 2026-12-14
   return { idle: { global: cfg.idleExpireHours, envDefault: envDefault === undefined ? 24 : envDefault, agents, people }, who: adminWho(env), shared };
 }
 
@@ -560,6 +568,12 @@ export async function handleAdmin(request, env, origin, registry, cfgEntryOf, no
     const on = body.on === undefined ? null : body.on;
     const r = await changeConfig(env, { op: "setReconnect", scope: body.scope, id: body.id, on },
       "admin: auto-reconnect " + (body.scope === "global" ? "global" : "person " + String(body.id || "").slice(0, 30)) + " = " + (on === null ? "default" : on ? "on" : "off") + " (admin page, by " + by + ")");
+    return json(r, r.error ? r.status || 400 : 200, origin);
+  }
+  if (body.op === "setAddonCdns") { // 2026-12-14: owner only; applies to chats started after about a minute
+    if (role !== "owner") return json({ error: "owner_only" }, 403, origin);
+    const order = body.order === undefined ? null : body.order;
+    const r = await changeConfig(env, { op: "setAddonCdns", order }, "admin: add-on download sites = " + (order === null ? "default" : JSON.stringify(order).slice(0, 40)) + " (admin page, by " + by + ")");
     return json(r, r.error ? r.status || 400 : 200, origin);
   }
   if (body.op === "setCodeGuard") { // W6: owner only; applies within the config cache time (about a minute)

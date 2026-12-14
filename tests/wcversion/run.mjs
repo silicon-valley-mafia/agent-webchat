@@ -5,6 +5,7 @@
 // env: TEST_CODE (masked), VERSIONS (comma list, default all modes below), PLAYWRIGHT_MODULE, OUT (dir).
 // Modes: 4.18.0 = control (what the page pins); <x.y.z> = that npm build in the pinned slot; latest = Microsoft's
 // /latest/ in the pinned slot; nobf = Microsoft CDN down (fallback must work); lastresort = only unpkg 4.19.2 reachable.
+// addons = every Mermaid / KaTeX file on every download site with the expected SRI fingerprint (no browser).
 import fs from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -13,7 +14,7 @@ const pw = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const PAGE = "https://silicon-valley-mafia.github.io/agent-webchat/";
 const PINNED = "https://cdn.botframework.com/botframework-webchat/4.18.0/webchat.js";
 const CODE = process.env.TEST_CODE || "";
-const VERSIONS = String(process.env.VERSIONS || "4.18.0,4.19.2,latest,nobf,lastresort").split(",").map((s) => s.trim()).filter(Boolean);
+const VERSIONS = String(process.env.VERSIONS || "4.18.0,4.19.2,latest,nobf,lastresort,addons").split(",").map((s) => s.trim()).filter(Boolean);
 const OUT = process.env.OUT || "wcversion-report";
 fs.mkdirSync(OUT, { recursive: true });
 if (!CODE) { console.error("TEST_CODE missing"); process.exit(2); }
@@ -129,7 +130,31 @@ async function one(browser, v) {
 
 const browser = await pw.chromium.launch();
 const results = [];
+// "addons" mode (2026-12-14): every Mermaid / KaTeX file the page may load must still be on EVERY download site with
+// the exact SRI fingerprint web/gfm.js expects - a site that drops or changes a file fails here, not on your screen.
+async function addons() {
+  const res = { version: "addons", steps: [], errors: [], ok: false };
+  const g = fs.readFileSync(new URL("../../web/gfm.js", import.meta.url), "utf8");
+  const hosts = Object.fromEntries([...g.matchAll(/(jsdelivr|unpkg): "(https:\/\/[^"]+)"/g)].map((m) => [m[1], m[2]]));
+  const files = [...g.matchAll(/lib\("([^"]+)", "sha256-([^"]+)"\)/g)].map((m) => ({ path: m[1], sri: m[2] }));
+  if (!files.length || Object.keys(hosts).length < 2) res.errors.push("could not read the file list / sites from web/gfm.js");
+  const { createHash } = await import("node:crypto");
+  for (const f of files) for (const [k, base] of Object.entries(hosts)) {
+    try {
+      const r = await fetch(base + f.path);
+      const b = Buffer.from(await r.arrayBuffer());
+      const got = createHash("sha256").update(b).digest("base64");
+      if (!r.ok) res.errors.push(`${k} ${f.path}: HTTP ${r.status}`);
+      else if (got !== f.sri) res.errors.push(`${k} ${f.path}: fingerprint changed`);
+      else res.steps.push(`${k} ${f.path.split("/")[0]} ok`);
+    } catch (e) { res.errors.push(`${k} ${f.path}: ${String((e && e.message) || e).slice(0, 100)}`); }
+  }
+  res.ok = res.errors.length === 0;
+  return res;
+}
+
 for (const v of VERSIONS) {
+  if (v === "addons") { results.push(await addons()); continue; }
   try { results.push(await one(browser, v)); }
   catch (e) { results.push({ version: v, steps: ["setup failed"], errors: ["FAIL: " + String((e && e.message) || e).slice(0, 300)], ok: false }); }
 }

@@ -15,8 +15,8 @@ on:
   workflow_dispatch:
     inputs:
       versions:
-        description: "Comma list of modes: 4.18.0 (control), x.y.z (npm build), latest, nobf (Microsoft CDN down), lastresort"
-        default: "4.18.0,4.19.2,latest,nobf,lastresort"
+        description: "Comma list of modes: 4.18.0 (control), x.y.z (npm build), latest, nobf (Microsoft CDN down), lastresort, addons (Mermaid/KaTeX files on both sites)"
+        default: "4.18.0,4.19.2,latest,nobf,lastresort,addons"
 
 permissions:
   contents: read

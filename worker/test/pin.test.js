@@ -118,3 +118,4 @@ import "./rev1i.test.js"; // W6: wrong-code guard on every route, IPv6 per prefi
 import "./rev1j.test.js"; // W15: auto-reconnect through /resume + kill switch (global / per person)
 import "./rev1k.test.js"; // 2026-12-14: add-on download sites (jsDelivr / unpkg) + admin order + CSP for KaTeX CSS/fonts
 import "./outage-who.test.js"; // 2026-12-14: connection banner says who is down (internet / Worker / Microsoft)
+import "./outage-group.test.js"; // 2026-12-14: the group page says who is down too (web/outage.js)

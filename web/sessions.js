@@ -84,12 +84,16 @@
      * TODO #33 step 1. sessionStorage = this tab's conversation (a refresh reopens THIS tab's chat even when another
      * tab started a newer one); localStorage = the newest in any tab (used by new tabs) + a "recent" list for History.
      */
-    function rememberSession(s) {
+    // Agent review (a), 2026-12-14: recentOnly = a reply in a BACKGROUND chat (rail). It used to move the "last chat"
+    // pointer too, so a refresh / new tab opened that background chat instead of the one on screen.
+    function rememberSession(s, recentOnly) {
       if (!s.conversationId) return;
       var rec = { conversationId: s.conversationId, userId: s.userId, at: Date.now() };
       var j = JSON.stringify(rec);
-      localStorage.setItem(D.K.last, j);
-      try { sessionStorage.setItem(D.K.last, j); } catch (e) {}
+      if (!recentOnly) {
+        localStorage.setItem(D.K.last, j);
+        try { sessionStorage.setItem(D.K.last, j); } catch (e) {}
+      }
       var list = recentSessions().filter(function (r) { return r.conversationId !== rec.conversationId; });
       rec.name = s.name || "";
       list.unshift(rec);

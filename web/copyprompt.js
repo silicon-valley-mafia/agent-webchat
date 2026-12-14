@@ -117,7 +117,8 @@
     var a = root.__agentWebchat, s = a && typeof a.cur === "function" ? a.cur() : null;
     var t = String(text == null ? "" : text).trim();
     if (!t || !s || !s.store || typeof s.store.dispatch !== "function") return false;
-    s.store.dispatch({ type: "WEB_CHAT/SEND_MESSAGE", payload: { text: t, method: "keyboard" } });
+    // awResend (agent review 2026-12-14): app.js then leaves the staged files alone (Resend is text only)
+    s.store.dispatch({ type: "WEB_CHAT/SEND_MESSAGE", payload: { text: t, method: "keyboard", channelData: { awResend: true } } });
     return true;
   };
   /** Pure: bubbles in page order [{user, text}] -> {bot, user}: the newest agent reply and the prompt before it, or null. */

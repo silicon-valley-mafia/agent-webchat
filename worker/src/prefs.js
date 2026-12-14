@@ -18,6 +18,7 @@
  */
 import { identify, rateLimited, json, ghHeaders, contentsUrl, b64utf8, CONV_RE, clientKey, badCode, guessBlocked, GUESS_BLOCKED } from "./index.js";
 import { retryPause } from "./peopleadmin.js";
+import { oldLogRepos } from "./owners.js";
 
 export const PREFS_TITLE_MAX = 80; // characters per chat name
 export const PREFS_TITLES_MAX = 300; // names kept per person (oldest dropped first)
@@ -152,7 +153,7 @@ function fromB64(s) {
 /** Read prefs/<slug>.json -> {prefs, updatedAt, sha} ({sha:null} when there is none yet) or {error}. */
 export async function readPrefs(env, slug) {
   const r = await fetch(contentsUrl(env, prefsPath(slug)) + "?ref=" + encodeURIComponent(env.LOG_BRANCH || "main"), { headers: ghHeaders(env) });
-  if (r.status === 404) return { prefs: cleanPrefs({}), updatedAt: null, sha: null };
+  if (r.status === 404) return readOldPrefs(env, slug);
   if (!r.ok) return { error: "github_read_" + r.status };
   const j = await r.json().catch(() => null);
   if (!j || !j.sha) return { error: "github_read_bad" };
@@ -163,6 +164,37 @@ export async function readPrefs(env, slug) {
     data = {}; // a broken file is replaced on the next save
   }
   return { prefs: cleanPrefs(data), updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : null, sha: j.sha };
+}
+
+/**
+ * Agent review, 2026-12-14: after a logs-repo switch (LOG_REPOS_OLD) the new repo has no prefs file yet and every
+ * chat name / group / tick-box looked reset. Read the newest copy from the older repos instead (read-only, like
+ * History); the next save writes it into the current repo (sha null = create). An older repo that can't be read
+ * counts as "no file there" (same rule as owner records).
+ */
+async function readOldPrefs(env, slug) {
+  let best = null;
+  for (const repo of oldLogRepos(env)) {
+    let r;
+    try {
+      r = await fetch(contentsUrl(env, prefsPath(slug), repo) + "?ref=" + encodeURIComponent(env.LOG_BRANCH || "main"), { headers: ghHeaders(env) });
+    } catch (e) {
+      continue;
+    }
+    if (!r.ok) continue;
+    const j = await r.json().catch(() => null);
+    let data = null;
+    try {
+      data = j && j.content ? JSON.parse(fromB64(j.content)) : null;
+    } catch (e) {
+      data = null;
+    }
+    if (!data || typeof data !== "object") continue;
+    const at = typeof data.updatedAt === "string" ? data.updatedAt : "";
+    if (!best || at > best.at) best = { data, at };
+  }
+  if (!best) return { prefs: cleanPrefs({}), updatedAt: null, sha: null };
+  return { prefs: cleanPrefs(best.data), updatedAt: best.at || null, sha: null, from: "old" };
 }
 
 /** Read, merge, write with the sha; retried on a parallel change. -> {prefs, updatedAt} or {error}. */

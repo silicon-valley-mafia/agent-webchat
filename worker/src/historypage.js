@@ -79,6 +79,9 @@ async function gql(env, repo, query, vars) {
   if (!r.ok) return { error: "github_read_" + r.status };
   const j = await r.json().catch(() => null);
   if (!j || !j.data) return { error: "github_read_graphql" };
+  // Agent review (d), 2026-12-14: GraphQL answers 200 with data AND errors when part of the query failed; the
+  // failed folders came back null and a day with chats looked empty. Any error = a read error (the page retries).
+  if (Array.isArray(j.errors) && j.errors.length) return { error: "github_read_graphql" };
   return { repo: j.data.repository || null };
 }
 

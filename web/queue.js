@@ -45,13 +45,21 @@
       arm(s);
       return true;
     }
+    /** Pure: the cancelled text + whatever is in the send box now (no doubling when it is the same text). */
+    function mergeDraft(cancelled, typed) {
+      var t = String(typed || "");
+      if (!t.trim() || t === cancelled) return cancelled;
+      return cancelled + "\n" + t;
+    }
     /** Cancel: the text goes back into the send box and the files back to the staged chips - nothing is lost. */
     function cancel(s, id) {
       var it = null;
       s.outbox = items(s).filter(function (x) { if (x.id === id) it = x; return x.id !== id; });
       if (!it) return;
       var act = it.action.payload.activity;
-      if (act.text) D.setSendBox(s, act.text);
+      // agent review 2026-12-14: keep what was typed since (it used to be overwritten); the cancelled text goes first
+      var typed = typeof D.sendBoxText === "function" ? String(D.sendBoxText(s) || "") : "";
+      if (act.text) D.setSendBox(s, mergeDraft(act.text, typed));
       if (act.attachments && act.attachments.length) D.restage(act.attachments);
       arm(s);
       paint(s);

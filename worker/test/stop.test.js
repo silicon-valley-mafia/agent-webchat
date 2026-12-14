@@ -1,6 +1,7 @@
 // "Stop showing this response" (TODO #4) + style compat: web/stop.js pure parts.
 import { test } from "node:test";
 import "./rev1b.test.js"; // agent review batch B (W12, W14, W16, W18)
+import "./rev1e.test.js"; // agent review batch E (REV1b: missed items, 2026-12-14)
 import assert from "node:assert/strict";
 import "../../web/stop.js";
 

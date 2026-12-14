@@ -421,18 +421,20 @@
         return p.then(function () {
           if (x.keep) { keep.push(x.keep); return; }
           var f = x.file;
+          var planBox = {}; // agent review 2026-12-14: the retry below must know whether the agent got a copy
           var art = saving ? F.beginArtifact({ base: base, code: codeOf(s), conversationId: s.conversationId }, f).catch(function (e) {
             notice("Not saved to GitHub: " + f.name + " (" + (e.code === "too_large" ? "larger than the Worker's ARTIFACT_MAX_BYTES" : e.code === "too_large_for_pool" ? "larger than one artifacts repo may hold (" + (e.maxMB || "?") + " MB)" : e.code === "pool_full" ? "every artifacts repo is full - the owner needs to add a repo" : e.message) + ")", { autoHideMs: 600000 });
             // TODO #24: retry the whole save (a new upload folder); "too large" can't get better by retrying
             if (["too_large", "too_large_for_pool", "pool_full"].indexOf(e.code) < 0) retryButton("🔁 Retry save", function () {
               F.beginArtifact({ base: base, code: codeOf(s), conversationId: s.conversationId }, f).then(function (a2) {
-                if (a2) queueArtifact(s, f, a2, true);
+                if (a2) queueArtifact(s, f, a2, planBox.sent !== false); // agent review: true only if it really went
               }).catch(function (e2) { notice("Still not saved to GitHub: " + f.name + " (" + e2.message + ")", { autoHideMs: 600000 }); });
             });
             return null;
           }) : Promise.resolve(null);
           return Promise.all([F.planDelivery(f, lim), art]).then(function (v) {
             var plan = v[0], a = v[1];
+            planBox.sent = plan.items.length > 0;
             if (a) queueArtifact(s, f, a, plan.items.length > 0);
             // the save runs in the background, so don't claim it is already done
             var line = (F.describe(f, plan, a) || "").replace("full original saved to GitHub", "full original being saved to GitHub");
@@ -734,7 +736,9 @@
 
           var queued = !!(action.meta && action.meta.awQueued);
           // staged files join the typed message (TODO #10)
-          if (hasStagedFor(s) && !queued) {
+          // agent review 2026-12-14: Resend / Regenerate are "text only" - they must not take the staged files
+          var resent = !!(act.channelData && act.channelData.awResend);
+          if (hasStagedFor(s) && !queued && !resent) {
             act = Object.assign({}, act, { attachments: (act.attachments || []).concat(toAttachments(takeStaged())) });
             action = Object.assign({}, action, { payload: Object.assign({}, action.payload, { activity: act }) });
           }
@@ -886,6 +890,7 @@
     button: function (l, f, c) { return button(l, f, c); }, notice: function (t, o) { notice(t, o); },
     dispatch: function (s, a) { if (s.store) s.store.dispatch(a); },
     setSendBox: function (s, t) { if (s.store) s.store.dispatch({ type: "WEB_CHAT/SET_SEND_BOX", payload: { text: t } }); },
+    sendBoxText: function (s) { return sendBoxText(s); },
     restage: function (atts) {
       Promise.all(atts.map(function (a) {
         return fetch(a.contentUrl).then(function (r) { return r.blob(); })
@@ -984,7 +989,7 @@
         if (a.type !== "message") return;
         var old = isReplay(s, a);
         if (!old) scheduleLog(s);
-        rememberSession(s);
+        rememberSession(s, s !== current); // agent review (a): a background chat only updates the recent list
         var isMine = mine(s, a);
         if (!isMine && !old) { var kind = turnKind(s, a); if (kind !== "interim") maybeNotify(s, a); agentMessage(s, kind); }
         scheduleDecorate(s);

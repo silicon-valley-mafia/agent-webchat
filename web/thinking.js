@@ -42,13 +42,43 @@
     while (s.length > 1500000 && Object.keys(o).length > 1) { delete o[Object.keys(o)[0]]; s = JSON.stringify(o); }
     ls(KEY, s);
   }
-  api.entries = function (conv) { var l = all()[conv || shown]; return Array.isArray(l) ? l : []; };
+  function recOf(e) { return { id: e.id, at: e.at, end: e.end || "", text: e.text, updates: e.updates, streams: e.order.length, agent: e.agent, logged: e.logged || "", complete: e.complete !== false }; }
+  // agent review gaAA01 2.4 (2026-12-14): every streamed reasoning chunk used to re-save the whole store (up to
+  // 1.5 MB of JSON) to localStorage. A live entry is now saved at most once a second (saveSoon); a finished one,
+  // a logged one and a page being hidden / closed save at once. entries() shows the live entry from memory.
+  var SAVE_MS = 1000, pend = {}, pendTimer = null;
+  var later = typeof setTimeout === "function" ? setTimeout : null;
+  var unlater = typeof clearTimeout === "function" ? clearTimeout : function () {};
+  function saveSoon(conv, e) {
+    if (!later) { save(conv, e); return; }
+    pend[conv] = e;
+    if (!pendTimer) pendTimer = later(api.flush, SAVE_MS);
+  }
+  api.flush = function () {
+    unlater(pendTimer);
+    pendTimer = null;
+    var p = pend;
+    pend = {};
+    Object.keys(p).forEach(function (c) { save(c, p[c]); });
+  };
+  api.entries = function (conv) {
+    var c = conv || shown, l = all()[c];
+    l = Array.isArray(l) ? l : [];
+    var e = pend[c];
+    if (!e) return l;
+    l = l.slice();
+    for (var k = 0; k < l.length; k++) if (l[k].id === e.id) { l[k] = recOf(e); return l; }
+    l.push(recOf(e));
+    while (l.length > PER_CONV) l.shift();
+    return l;
+  };
   function save(conv, e) {
+    if (pend[conv] === e) delete pend[conv];
     var o = all();
     var l = Array.isArray(o[conv]) ? o[conv] : [];
     var i = -1;
     for (var k = 0; k < l.length; k++) if (l[k].id === e.id) i = k;
-    var rec = { id: e.id, at: e.at, end: e.end || "", text: e.text, updates: e.updates, streams: e.order.length, agent: e.agent, logged: e.logged || "", complete: e.complete !== false };
+    var rec = recOf(e);
     if (i >= 0) l[i] = rec; else l.push(rec);
     while (l.length > PER_CONV) l.shift();
     delete o[conv];
@@ -134,7 +164,7 @@
       e.updates++;
       e.text = joined(e);
       if (e.text.length > st.longest) st.longest = e.text.length;
-      save(conv, e);
+      saveSoon(conv, e);
       return "think";
     }
     if ((a.type === "message" && a.inputHint !== "ignoringInput") || si.type === "final") { // a progress note doesn't end it
@@ -155,7 +185,11 @@
       (s.withText ? " -> reasoning text DOES reach the page" : (s.informative ? " -> informative activities arrive WITHOUT text" : " -> nothing informative seen yet"));
   };
   api.show = function (conv) { shown = conv || ""; paint(); };
-  api._reset = function () { st = { informative: 0, withText: 0, streaming: 0, finals: 0, streams: 0, longest: 0, agents: {} }; open = {}; shown = ""; };
+  if (root.addEventListener) {
+    root.addEventListener("pagehide", api.flush);
+    if (root.document && root.document.addEventListener) root.document.addEventListener("visibilitychange", function () { if (root.document.visibilityState === "hidden") api.flush(); });
+  }
+  api._reset = function () { unlater(pendTimer); pendTimer = null; pend = {}; st = { informative: 0, withText: 0, streaming: 0, finals: 0, streams: 0, longest: 0, agents: {} }; open = {}; shown = ""; };
 
   var box = null;
   function hhmm(iso) { var d = new Date(iso); return isNaN(d) ? "" : ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
@@ -168,6 +202,7 @@
     if (!box) {
       box = doc.createElement("details");
       box.id = "thinkbox";
+      box.setAttribute("data-aw-quiet", ""); // domwatch.js: repainting the 💭 box wakes nobody
       box.style.cssText = "margin:4px 12px;padding:4px 10px;border:1px dashed rgba(128,128,128,.6);border-radius:8px;font-size:13px;max-height:45vh;overflow:auto";
       var anchor = doc.getElementById("queued");
       if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);

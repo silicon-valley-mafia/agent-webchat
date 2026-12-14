@@ -35,7 +35,7 @@
       <div class="left">
         <h1 id="title">Agent</h1>
         <span id="who"></span>
-        <span id="workstate" hidden aria-live="polite"></span>
+        <span id="workstate" hidden role="timer" aria-live="off" data-aw-quiet></span>
       </div>
       <div class="right">
         <span id="upstate" title="Attached files being saved to GitHub"></span>
@@ -104,7 +104,7 @@
       });
       // agent review (gaAA01): the old short list missed replies.js and ~35 more, so app.js stopped at load. Same list
       // and order as web/index.html (worker/test/rev1f.test.js keeps the two in step).
-      const PAGE_SCRIPTS = ["wccompat.js", "groupbtn.js", "extras.js", "files.js", "ui.js", "skins.js", "skins2.js", "skins3.js", "skins4.js",
+      const PAGE_SCRIPTS = ["wccompat.js", "domwatch.js", "dialogs.js", "groupbtn.js", "extras.js", "files.js", "ui.js", "skins.js", "skins2.js", "skins3.js", "skins4.js",
         "skins-a11y.js", "looks.js", "markdown.js", "gfm.js", "prefs.js", "sessions.js", "queue.js", "voice.js", "agents.js", "turns.js",
         "stop.js", "timestamps.js", "rail.js", "idle.js", "replies.js", "role.js", "insert.js", "route.js", "pin.js", "header.js",
         "copyprompt.js", "starters.js", "planboard.js", "historyfilter.js", "save.js", "verify.js", "peoplelink.js", "feedback.js",

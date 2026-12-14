@@ -147,7 +147,8 @@
       var list = doc.querySelectorAll(".webchat__send-box textarea, .webchat__send-box input[type='text']");
       for (var i = 0; i < list.length; i++) attach(list[i]);
     };
-    if (typeof root.MutationObserver === "function") {
+    if (root.AgentDom && root.AgentDom.watch) root.AgentDom.watch(scan); // one shared observer (domwatch.js)
+    else if (typeof root.MutationObserver === "function") {
       var mo = new root.MutationObserver(scan);
       var startObs = function () { if (doc.body) mo.observe(doc.body, { childList: true, subtree: true }); };
       if (doc.body) startObs(); else doc.addEventListener("DOMContentLoaded", startObs);

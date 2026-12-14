@@ -871,7 +871,8 @@
   var timer = null;
   function schedule() { if (timer) return; timer = setTimeout(function () { timer = null; scan(); }, 120); }
   function start() {
-    new root.MutationObserver(schedule).observe(doc.body, { childList: true, subtree: true, characterData: true });
+    if (root.AgentDom && root.AgentDom.watch) root.AgentDom.watch(schedule, { text: true }); // one shared observer (domwatch.js)
+    else new root.MutationObserver(schedule).observe(doc.body, { childList: true, subtree: true, characterData: true });
     schedule();
   }
   if (doc.body) start(); else doc.addEventListener("DOMContentLoaded", start);

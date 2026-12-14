@@ -36,6 +36,20 @@
     if (status === 3 || status === 4) return "failed";
     return "";
   }
+  /** 2026-12-14 (Deepesh: "run regardless of whatever Microsoft throws at us"): who is down when the connection
+   *  fails, from three reachability probes: this page's own site, the token Worker, Microsoft Direct Line.
+   *  -> "net" (your internet) | "worker" | "microsoft" | "" (all reachable or unknown: no extra line). */
+  function whoIsDown(pageOk, workerOk, msOk) {
+    if (pageOk === false) return "net";
+    if (workerOk === false) return "worker";
+    if (msOk === false) return "microsoft";
+    return "";
+  }
+  var DOWN_TEXT = {
+    net: "Your internet connection looks down (this page's own site is not reachable either).",
+    worker: "The chat's token server (Cloudflare Worker) is not answering - not your internet. It usually comes back within minutes.",
+    microsoft: "Microsoft's chat service is not answering right now - this is on Microsoft's side, not your internet or this page. The chat picks up again when it is back.",
+  };
   /** {sha, when} from the stamp pages.yml wrote, or null while it is still the placeholder. */
   function parseBuild(s) {
     var m = /^([0-9a-f]{7,40}) (\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/.exec(String(s || ""));
@@ -54,7 +68,7 @@
     return !(b.indexOf(a) === 0 || a.indexOf(b) === 0);
   }
 
-  var api = { draftsToDrop: draftsToDrop, bannerFor: bannerFor, parseBuild: parseBuild, shortWhen: shortWhen, isOutdated: isOutdated, build: BUILD };
+  var api = { draftsToDrop: draftsToDrop, bannerFor: bannerFor, whoIsDown: whoIsDown, downText: DOWN_TEXT, parseBuild: parseBuild, shortWhen: shortWhen, isOutdated: isOutdated, build: BUILD };
   root.AgentExtras = api;
   var doc = root.document;
   if (!doc) return;
@@ -144,7 +158,7 @@
   // ---------- 2. reconnect banner ----------
   var banner = null;
   function showBanner(kind) {
-    if (!kind) { if (banner) { banner.remove(); banner = null; } return; }
+    if (!kind) { if (banner) { banner.remove(); banner = null; } lastWho = ""; lastProbe = 0; return; }
     var text = kind === "offline" ? "⚠ You are offline - messages will be sent when the connection is back."
       : kind === "reconnecting" ? "⟳ Connection to the agent lost - reconnecting…"
       : "⚠ The connection to the agent failed. Reload the page to continue this chat (it reopens where you were).";
@@ -161,6 +175,7 @@
     var t = doc.createElement("span");
     t.textContent = text;
     banner.appendChild(t);
+    if (kind === "failed" || kind === "reconnecting") { drawDown(); diagnose(); }
     if (kind === "failed") {
       var b = doc.createElement("button");
       b.type = "button";
@@ -170,6 +185,42 @@
     }
     banner.dataset.kind = kind;
   }
+  // ---------- 2b. who is down? (outageCheck: false in config.js turns it off) ----------
+  var lastProbe = 0, lastWho = "";
+  function probe(url, opts) {
+    if (!url || typeof root.fetch !== "function") return Promise.resolve(null); // unknown = no claim
+    var tid = null;
+    var t = new Promise(function (res) { tid = setTimeout(function () { res(false); }, 8000); });
+    var f = root.fetch(url, opts).then(function () { return true; }, function () { return false; });
+    return Promise.race([f, t]).then(function (v) { clearTimeout(tid); return v; });
+  }
+  function diagnose() {
+    if (cfg.outageCheck === false || !banner) return;
+    var now = Date.now();
+    if (now - lastProbe < 20000) return;
+    lastProbe = now;
+    var loc = root.location || {};
+    var ms = String(cfg.directLineDomain || "https://directline.botframework.com").replace(/\/$/, "") + "/";
+    Promise.all([
+      probe(loc.origin ? loc.origin + "/?probe=" + now : "", { cache: "no-store", method: "HEAD" }),
+      probe(base ? base + "/health" : "", { mode: "no-cors", cache: "no-store" }),
+      probe(ms, { mode: "no-cors", cache: "no-store" })
+    ]).then(function (r) { lastWho = whoIsDown(r[0], r[1], r[2]); drawDown(); });
+  }
+  function drawDown() {
+    if (!banner) return;
+    var old = banner.querySelector(".awdown");
+    if (old) old.remove();
+    if (!lastWho) return;
+    var d = doc.createElement("span");
+    d.className = "awdown";
+    d.dataset.who = lastWho;
+    d.textContent = DOWN_TEXT[lastWho];
+    d.style.cssText = "font-weight:600";
+    banner.insertBefore(d, banner.firstChild ? banner.firstChild.nextSibling : null);
+  }
+  api.diagnose = function () { lastProbe = 0; diagnose(); };
+
   if (cfg.reconnectBanner !== false) {
     var conns = [];
     var offline = root.navigator && root.navigator.onLine === false;
